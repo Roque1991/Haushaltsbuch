@@ -1,9 +1,13 @@
+import csv
+import datetime
 from decimal import Decimal
 
 import pytest
 
 from haushaltsbuch import cli
 from haushaltsbuch.cli import main
+from haushaltsbuch.models import Transaction
+from haushaltsbuch.storage import JsonStorage
 
 
 def test_new_transaction_appears_in_list(tmp_path, capsys):
@@ -121,3 +125,158 @@ def test_report_without_month_exits_with_code_2(tmp_path):
     with pytest.raises(SystemExit) as exit_info:
         main(["--file", file, "report"])
     assert exit_info.value.code == 2
+
+
+def test_new_with_unknown_category_prints_message(tmp_path, capsys):
+    file = str(tmp_path / "book.json")
+    main(["--file", file, "new", "-5", "hobby"])
+    assert capsys.readouterr().err == "Error: unknown category 'hobby'\n"
+
+
+CSV_HEADER_LINE = "date,amount,category,description\n"
+HEADER_MESSAGE = "Error: Invalid header, expected date,amount,category,description\n"
+
+EXAMPLE_CSV = (
+    CSV_HEADER_LINE
+    + "2026-03-01,-900.00,rent,March rent\n"
+    + '2026-03-03,-45.90,groceries,"Market, weekly shopping"\n'
+    + "2026-03-05,abc,groceries,Bakery\n"
+    + "2026-03-07,-12.00,hobby,Cinema\n"
+    + "2026-03-31,2500.00,salary,\n"
+)
+
+EXAMPLE_TRANSACTIONS = [
+    Transaction(datetime.date(2026, 3, 1), Decimal("-900.00"), "rent", "March rent"),
+    Transaction(
+        datetime.date(2026, 3, 3), Decimal("-45.90"), "groceries", "Market, weekly shopping"
+    ),
+    Transaction(datetime.date(2026, 3, 31), Decimal("2500.00"), "salary", ""),
+]
+
+
+def _run_import(tmp_path, content, name="march.csv"):
+    csv_file = tmp_path / name
+    if isinstance(content, bytes):
+        csv_file.write_bytes(content)
+    else:
+        csv_file.write_text(content, encoding="utf-8")
+    book = str(tmp_path / "book.json")
+    return main(["--file", book, "import", str(csv_file)]), csv_file
+
+
+def test_import_example_prints_errors_to_stderr(tmp_path, capsys):
+    _run_import(tmp_path, EXAMPLE_CSV)
+    assert capsys.readouterr().err == (
+        "Error: line 4: invalid amount 'abc'\nError: line 5: unknown category 'hobby'\n"
+    )
+
+
+def test_import_example_prints_summary_to_stdout(tmp_path, capsys):
+    _run_import(tmp_path, EXAMPLE_CSV)
+    assert capsys.readouterr().out == "Imported 3 transactions, skipped 2 lines.\n"
+
+
+def test_import_example_returns_exit_code_1(tmp_path):
+    exit_code, _ = _run_import(tmp_path, EXAMPLE_CSV)
+    assert exit_code == 1
+
+
+def test_import_example_saves_valid_transactions_in_order(tmp_path):
+    _run_import(tmp_path, EXAMPLE_CSV)
+    assert JsonStorage(tmp_path / "book.json").all() == EXAMPLE_TRANSACTIONS
+
+
+def test_import_all_valid_returns_exit_code_0(tmp_path, capsys):
+    content = CSV_HEADER_LINE + "2026-03-01,-900.00,rent,March rent\n"
+    exit_code, _ = _run_import(tmp_path, content)
+    captured = capsys.readouterr()
+    assert exit_code == 0
+    assert captured.out == "Imported 1 transaction, skipped 0 lines.\n"
+    assert captured.err == ""
+
+
+def test_import_appends_to_existing_transactions(tmp_path, capsys):
+    book = str(tmp_path / "book.json")
+    assert main(["--file", book, "new", "-5.00", "groceries", "--date", "2026-02-01"]) == 0
+    capsys.readouterr()
+    _run_import(tmp_path, CSV_HEADER_LINE + "2026-03-01,-900.00,rent,March rent\n")
+    assert JsonStorage(book).all() == [
+        Transaction(datetime.date(2026, 2, 1), Decimal("-5.00"), "groceries", ""),
+        Transaction(datetime.date(2026, 3, 1), Decimal("-900.00"), "rent", "March rent"),
+    ]
+
+
+def test_import_file_with_utf8_bom_succeeds(tmp_path):
+    content = b"\xef\xbb\xbf" + (CSV_HEADER_LINE + "2026-03-01,-900.00,rent,March rent\n").encode()
+    exit_code, _ = _run_import(tmp_path, content)
+    assert exit_code == 0
+    assert len(JsonStorage(tmp_path / "book.json").all()) == 1
+
+
+def test_import_missing_file_returns_exit_code_1(tmp_path, capsys):
+    missing = str(tmp_path / "missing.csv")
+    book = tmp_path / "book.json"
+    assert main(["--file", str(book), "import", missing]) == 1
+    assert capsys.readouterr().err == f"Error: Cannot read file '{missing}'\n"
+    assert not book.exists()
+
+
+def test_import_non_utf8_file_reports_cannot_read(tmp_path, capsys):
+    content = CSV_HEADER_LINE.encode() + "2026-03-01,-3.00,groceries,Bäcker\n".encode("latin-1")
+    exit_code, csv_file = _run_import(tmp_path, content)
+    assert exit_code == 1
+    assert capsys.readouterr().err == f"Error: Cannot read file '{csv_file}'\n"
+    assert not (tmp_path / "book.json").exists()
+
+
+def test_import_csv_reader_error_reports_cannot_read_and_imports_nothing(tmp_path, capsys):
+    oversized = "x" * (csv.field_size_limit() + 1)
+    content = (
+        CSV_HEADER_LINE
+        + "2026-03-01,-900.00,rent,March rent\n"
+        + f"2026-03-02,-9.00,rent,{oversized}\n"
+    )
+    exit_code, csv_file = _run_import(tmp_path, content)
+    assert exit_code == 1
+    assert capsys.readouterr().err == f"Error: Cannot read file '{csv_file}'\n"
+    assert not (tmp_path / "book.json").exists()
+
+
+def test_import_wrong_header_returns_exit_code_1(tmp_path, capsys):
+    exit_code, _ = _run_import(tmp_path, "amount,date,category,description\n")
+    assert exit_code == 1
+    assert capsys.readouterr().err == HEADER_MESSAGE
+    assert not (tmp_path / "book.json").exists()
+
+
+def test_import_empty_file_reports_invalid_header(tmp_path, capsys):
+    exit_code, _ = _run_import(tmp_path, "")
+    assert exit_code == 1
+    assert capsys.readouterr().err == HEADER_MESSAGE
+
+
+def test_import_only_header_imports_nothing(tmp_path, capsys):
+    exit_code, _ = _run_import(tmp_path, CSV_HEADER_LINE)
+    assert exit_code == 0
+    assert capsys.readouterr().out == "Imported 0 transactions, skipped 0 lines.\n"
+
+
+def test_import_without_file_argument_exits_with_code_2(tmp_path):
+    file = str(tmp_path / "book.json")
+    with pytest.raises(SystemExit) as exit_info:
+        main(["--file", file, "import"])
+    assert exit_info.value.code == 2
+
+
+@pytest.mark.parametrize(
+    "imported, skipped, expected",
+    [
+        (1, 1, "Imported 1 transaction, skipped 1 line."),
+        (1, 0, "Imported 1 transaction, skipped 0 lines."),
+        (0, 1, "Imported 0 transactions, skipped 1 line."),
+        (2, 2, "Imported 2 transactions, skipped 2 lines."),
+        (0, 0, "Imported 0 transactions, skipped 0 lines."),
+    ],
+)
+def test_format_import_summary(imported, skipped, expected):
+    assert cli.format_import_summary(imported, skipped) == expected

@@ -31,6 +31,4 @@ class Transaction:
                 f"Amount has more than {MAX_DECIMAL_PLACES} decimal places: {self.amount}"
             )
         if self.category not in CATEGORIES:
-            raise InvalidTransaction(
-                f"Unknown category {self.category!r}, allowed: {', '.join(sorted(CATEGORIES))}"
-            )
+            raise InvalidTransaction(f"unknown category {self.category!r}")
