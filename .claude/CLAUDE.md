@@ -31,15 +31,18 @@ Definitionen in `.claude/agents/`. Ablauf je Aufgabe aus `docs/aufgaben/`:
 4. `reviewer` (opus): prüft die Änderungen und stuft Befunde als `kritisch` / `sollte` / `Kleinigkeit` ein; bei mindestens einem `kritisch` folgt eine weitere Runde: Befunde in `tests/` behebt der `tester`, Befunde in `src/` der `entwickler`, danach prüft der `reviewer` erneut. Der Aufrufer speichert den Befund unter `docs/reviews/<aufgabe>.md`. Ändert keinen Code.
 5. `doku-schreiber` (haiku): zieht `README.md` und `CHANGELOG.md` nach. Ändert weder Code noch Tests.
 
-Der Skill `/feature <aufgabe>` führt diesen Ablauf aus. Er hält fest nach dem Plan an und wartet auf die Freigabe des Nutzers; danach läuft er durch und hält nur bei Problemen an (Tests rot aus dem falschen Grund, vermutlich falsche Tests, nach zwei Review-Runden noch `kritisch`). Ruft man die Agenten einzeln auf, entscheidet der Nutzer nach jedem Schritt, ob es weitergeht.
+Der Skill `/feature <aufgabe>` führt diesen Ablauf **vollautomatisch bis zum offenen Pull Request** aus, ohne Rückfragen und ohne anzuhalten: Offene Fragen entscheidet der `architekt` nach seiner Empfehlung, danach folgen Commit, Push und PR. Jedes Problem bekommt höchstens eine Korrekturrunde (Review höchstens zwei Runden); was danach offen bleibt, steht im PR, der dann als Entwurf (Draft) geöffnet wird. `/feature-alle` arbeitet alle offenen Aufgaben in Nummernreihenfolge so ab. Den Merge macht immer der Nutzer.
+
+Ruft man die Agenten einzeln auf, entscheidet der Nutzer nach jedem Schritt, ob es weitergeht.
 
 ## Arbeitsweise
 
 - Vor jedem Abschluss bzw. Commit laufen alle Tests und müssen grün sein, und `ruff check` meldet keinen Befund.
+- Einzige Ausnahme: Der automatische Ablauf (`/feature`, `/feature-alle`) darf einen Stand mit roten Tests oder offenen `kritisch`-Befunden committen, aber nur in einen Entwurfs-PR, der die Probleme nennt. Ein Entwurfs-PR wird erst gemergt, wenn er nachgearbeitet ist und die Regel oben erfüllt.
 
 ## Branches und Merge
 
-- Ein Branch pro Aufgabe, von `main` aus, benannt nach der Aufgabe: `feat/<nr>-<kurzname>`, z. B. `feat/02-jahresbericht`.
+- Ein Branch pro Aufgabe, benannt nach der Aufgabe: `feat/<nr>-<kurzname>`, z. B. `feat/02-jahresbericht`. Er geht von `main` aus, oder vom Branch der vorherigen Aufgabe, solange deren PR noch nicht gemergt ist (gestapelte PRs). Gestapelte PRs werden in Nummernreihenfolge gemergt.
 - Änderungen an Werkzeugen (Agenten, Skills, Einstellungen, Regeln) in einem eigenen kleinen Branch `chore/<thema>`, zeitnah gemergt, damit folgende Aufgaben sie nutzen.
 - Gemergt wird, wenn der Ablauf des Agententeams durch ist: Review ohne `kritisch`, alle Tests grün, `ruff check` ohne Befund, README und CHANGELOG nachgezogen.
 - Nach `main` nur über einen Pull Request, nie direkt pushen.

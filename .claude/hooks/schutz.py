@@ -13,11 +13,11 @@ EXIT_BLOCK = 2
 
 FORBIDDEN_PATTERNS = [
     (
-        r"\bgit\s+push\b.*\bmain\b",
+        r"\bgit\s+push\b[^;&|\n]*\bmain\b",
         "pushing to main is not allowed; merge into main only via a pull request",
     ),
     (
-        r"\bgit\s+push\b.*(\s--force\b|\s--force-with-lease\b|\s-[a-zA-Z]*f\b)",
+        r"\bgit\s+push\b[^;&|\n]*(\s--force\b|\s--force-with-lease\b|\s-[a-zA-Z]*f\b)",
         "force push rewrites the history on GitHub",
     ),
     (
