@@ -1,0 +1,52 @@
+# Architektur
+
+Dieses Dokument legt die Regeln fest, an die sich jede Änderung am Haushaltsbuch hält. Weicht eine Änderung davon ab, wird zuerst dieses Dokument angepasst und begründet.
+
+## Schichten und Importrichtung
+
+Der Code liegt im Paket `src/haushaltsbuch/` und ist in vier Schichten geteilt:
+
+```
+models  →  storage  →  reports  →  cli
+```
+
+| Modul         | Aufgabe                                                                 | darf importieren                 |
+|---------------|-------------------------------------------------------------------------|----------------------------------|
+| `models.py`   | Fachliche Datentypen (`Transaction`), Validierung, `InvalidTransaction` | nur Standardbibliothek           |
+| `storage.py`  | Buchungen lesen und schreiben (`JsonStorage`)                           | `models`                         |
+| `reports.py`  | Auswertungen über Buchungen, z. B. Summen je Kategorie oder Monat (noch nicht angelegt) | `models`, bei Bedarf `storage`   |
+| `cli.py`      | Kommandozeile: Argumente parsen, Ausgabe formatieren, Exit-Code setzen  | alle Schichten                   |
+
+Regeln:
+
+- Imports zeigen nur nach links, also von einer höheren Schicht zu einer tieferen. `models` kennt keine andere Schicht, `cli` darf alle kennen.
+- Keine Schicht importiert `cli`. Ein- und Ausgabe (`print`, `sys.exit`, `argparse`) gibt es nur in `cli.py`.
+- `reports` rechnet nur. Am besten bekommt es eine Liste von `Transaction`-Objekten übergeben, statt selbst auf eine Datei zuzugreifen. So lässt es sich ohne Dateisystem testen.
+- Zirkuläre Imports sind damit ausgeschlossen. Wer einen Import „nach rechts“ braucht, hat Code in der falschen Schicht.
+
+## Geldbeträge: `Decimal`, nie `float`
+
+Beträge sind immer `decimal.Decimal`, vom Modell über die Berechnung bis zur Datei.
+
+- `float` ist binär und kann viele Dezimalbrüche nicht exakt darstellen: `0.1 + 0.2 == 0.30000000000000004`. In einem Haushaltsbuch summieren sich solche Fehler und Summen stimmen nicht mehr auf den Cent.
+- `Decimal` rechnet im Dezimalsystem exakt, so wie man es auf einem Kontoauszug erwartet.
+- `Transaction` lehnt Beträge ab, die kein `Decimal` sind, und solche mit mehr als zwei Nachkommastellen.
+- Ein `Decimal` wird immer aus einem **String** erzeugt (`Decimal("12.50")`), nie aus einem `float` (`Decimal(12.5)` übernimmt dessen Ungenauigkeit).
+- In der JSON-Datei steht der Betrag als String (`"amount": "-12.50"`), damit `json` ihn nicht als `float` liest.
+
+Vorzeichen: Positive Beträge sind Einnahmen, negative Ausgaben. Ein Betrag von 0 ist ungültig.
+
+## Fehlerbehandlung
+
+- Ungültige fachliche Daten werfen `InvalidTransaction` (definiert in `models.py`, abgeleitet von `ValueError`). Die Prüfung steht in `Transaction.__post_init__`, sodass es keine ungültige `Transaction` geben kann.
+- Tiefere Schichten fangen Fehler nicht ab und geben nichts aus. Sie werfen Exceptions und überlassen die Reaktion dem Aufrufer.
+- Nur `cli.py` fängt Fehler ab, die auf Benutzereingaben zurückgehen, also `InvalidTransaction`, ein ungültiges Datum oder einen nicht lesbaren Betrag. Es schreibt eine kurze Meldung `Error: …` nach `stderr` und gibt **Exit-Code 1** zurück.
+- Bei Erfolg gibt `main()` **0** zurück. Fehler in der Benutzung der Kommandozeile selbst (unbekannter Befehl, fehlendes Argument) meldet `argparse` mit Exit-Code 2.
+- Unerwartete Fehler (Programmfehler, kaputte Datei) werden nicht verschluckt, sondern brechen mit Traceback ab. So fallen sie auf, statt falsche Daten zu erzeugen.
+
+## Abhängigkeiten
+
+- **Zur Laufzeit nur die Python-Standardbibliothek** (`dataclasses`, `decimal`, `datetime`, `json`, `pathlib`, `argparse` usw.). `[project] dependencies` in `pyproject.toml` bleibt leer.
+- Für die Entwicklung sind Werkzeuge erlaubt, die nicht mit ausgeliefert werden, z. B. `pytest`. Sie gehören in eine eigene Gruppe für Entwicklungsabhängigkeiten, nicht in die Laufzeitabhängigkeiten.
+- Mindestversion ist Python 3.11 (`requires-python` in `pyproject.toml`).
+- Wer eine neue Laufzeitabhängigkeit für nötig hält, ändert zuerst dieses Dokument und begründet, warum die Standardbibliothek nicht reicht.

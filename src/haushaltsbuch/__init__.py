@@ -1,1 +1,1 @@
-"""Haushaltsbuch: Einnahmen und Ausgaben erfassen."""
+"""Household budget book: record income and expenses."""

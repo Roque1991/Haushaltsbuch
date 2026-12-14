@@ -1,48 +1,60 @@
-"""Kommandozeile: haushaltsbuch neu | liste."""
+"""Command line interface: haushaltsbuch new | list."""
 
 import argparse
+import datetime
 import sys
-from datetime import date
 from decimal import Decimal, InvalidOperation
 
-from haushaltsbuch.modelle import Buchung, UngueltigeBuchung
-from haushaltsbuch.speicher import JsonSpeicher
+from haushaltsbuch.models import Transaction
+from haushaltsbuch.storage import JsonStorage
+
+EXIT_OK = 0
+EXIT_INVALID_INPUT = 1
 
 
-def _parser() -> argparse.ArgumentParser:
+def _build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="haushaltsbuch")
-    parser.add_argument("--datei", default="haushaltsbuch.json", help="Pfad zur JSON-Datei")
-    unter = parser.add_subparsers(dest="befehl", required=True)
+    parser.add_argument("--file", default="haushaltsbuch.json", help="path to the JSON file")
+    commands = parser.add_subparsers(dest="command", required=True)
 
-    neu = unter.add_parser("neu", help="Buchung anlegen")
-    neu.add_argument("betrag", help="z. B. -12.50 für eine Ausgabe, 2000 für eine Einnahme")
-    neu.add_argument("kategorie")
-    neu.add_argument("--beschreibung", default="")
-    neu.add_argument("--datum", default=None, help="JJJJ-MM-TT, Standard: heute")
+    new = commands.add_parser("new", help="add a transaction")
+    new.add_argument("amount", help="e.g. -12.50 for an expense, 2000 for income")
+    new.add_argument("category")
+    new.add_argument("--description", default="")
+    new.add_argument("--date", default=None, help="YYYY-MM-DD, default: today")
 
-    unter.add_parser("liste", help="Alle Buchungen anzeigen")
+    commands.add_parser("list", help="show all transactions")
     return parser
 
 
+def _parse_transaction(args: argparse.Namespace) -> Transaction:
+    date = datetime.date.fromisoformat(args.date) if args.date else datetime.date.today()
+    return Transaction(date, Decimal(args.amount), args.category, args.description)
+
+
+def _add_transaction(storage: JsonStorage, args: argparse.Namespace) -> int:
+    try:
+        transaction = _parse_transaction(args)
+    except (ValueError, InvalidOperation) as error:
+        print(f"Error: {error}", file=sys.stderr)
+        return EXIT_INVALID_INPUT
+    storage.add(transaction)
+    print("Transaction saved.")
+    return EXIT_OK
+
+
+def _list_transactions(storage: JsonStorage) -> int:
+    for t in storage.all():
+        print(f"{t.date.isoformat()}  {t.amount:>10}  {t.category:<12}  {t.description}")
+    return EXIT_OK
+
+
 def main(argv: list[str] | None = None) -> int:
-    args = _parser().parse_args(argv)
-    speicher = JsonSpeicher(args.datei)
-
-    if args.befehl == "neu":
-        try:
-            datum = date.fromisoformat(args.datum) if args.datum else date.today()
-            betrag = Decimal(args.betrag)
-            buchung = Buchung(datum, betrag, args.kategorie, args.beschreibung)
-        except (ValueError, InvalidOperation) as fehler:  # UngueltigeBuchung ist ein ValueError
-            print(f"Fehler: {fehler}", file=sys.stderr)
-            return 1
-        speicher.hinzufuegen(buchung)
-        print("Buchung gespeichert.")
-        return 0
-
-    for b in speicher.alle():
-        print(f"{b.datum.isoformat()}  {b.betrag:>10}  {b.kategorie:<12}  {b.beschreibung}")
-    return 0
+    args = _build_parser().parse_args(argv)
+    storage = JsonStorage(args.file)
+    if args.command == "new":
+        return _add_transaction(storage, args)
+    return _list_transactions(storage)
 
 
 if __name__ == "__main__":

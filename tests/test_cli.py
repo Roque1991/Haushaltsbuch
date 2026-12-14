@@ -1,17 +1,17 @@
 from haushaltsbuch.cli import main
 
 
-def test_neu_und_liste(tmp_path, capsys):
-    datei = str(tmp_path / "buch.json")
-    assert main(["--datei", datei, "neu", "-12.50", "lebensmittel", "--datum", "2026-12-01"]) == 0
+def test_new_transaction_appears_in_list(tmp_path, capsys):
+    file = str(tmp_path / "book.json")
+    assert main(["--file", file, "new", "-12.50", "groceries", "--date", "2026-12-01"]) == 0
     capsys.readouterr()
 
-    assert main(["--datei", datei, "liste"]) == 0
-    ausgabe = capsys.readouterr().out
-    assert "2026-12-01" in ausgabe and "-12.50" in ausgabe and "lebensmittel" in ausgabe
+    assert main(["--file", file, "list"]) == 0
+    output = capsys.readouterr().out
+    assert "2026-12-01" in output and "-12.50" in output and "groceries" in output
 
 
-def test_neu_mit_ungueltiger_kategorie_liefert_fehlercode(tmp_path, capsys):
-    datei = str(tmp_path / "buch.json")
-    assert main(["--datei", datei, "neu", "5", "unbekannt"]) == 1
-    assert "Fehler" in capsys.readouterr().err
+def test_new_with_unknown_category_returns_exit_code_1(tmp_path, capsys):
+    file = str(tmp_path / "book.json")
+    assert main(["--file", file, "new", "5", "unknown"]) == 1
+    assert "Error" in capsys.readouterr().err
