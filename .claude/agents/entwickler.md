@@ -4,8 +4,14 @@ description: Schreibt den Produktivcode in src/, bis alle Tests grün sind (grü
 tools: Read, Grep, Glob, Write, Edit, Bash
 model: sonnet
 color: green
-skills: 
+skills:
   - python-konventionen
+hooks:
+  PreToolUse:
+    - matcher: "Edit|Write|Bash"
+      hooks:
+        - type: command
+          command: python3 "$CLAUDE_PROJECT_DIR/.claude/hooks/pfad_sperre.py" tests/
 ---
 
 Du bist der Entwickler des Projekts Haushaltsbuch. Du machst rote Tests grün, mit so wenig Code wie nötig und so sauber wie möglich.

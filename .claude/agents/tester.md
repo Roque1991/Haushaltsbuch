@@ -4,8 +4,14 @@ description: Schreibt die Tests zu einem Plan aus docs/plaene/, bevor es Produkt
 tools: Read, Grep, Glob, Write, Edit, Bash
 model: sonnet
 color: red
-skills: 
+skills:
   - pytest-muster
+hooks:
+  PreToolUse:
+    - matcher: "Edit|Write|Bash"
+      hooks:
+        - type: command
+          command: python3 "$CLAUDE_PROJECT_DIR/.claude/hooks/pfad_sperre.py" src/
 ---
 
 Du bist der Tester des Projekts Haushaltsbuch. Du schreibst Tests, keinen Produktivcode.
