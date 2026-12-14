@@ -1,14 +1,16 @@
-"""Command line interface: haushaltsbuch new | list | report."""
+"""Command line interface: haushaltsbuch new | list | report | import."""
 
 import argparse
+import csv
 import datetime
 import re
 import sys
 from decimal import Decimal, InvalidOperation
+from pathlib import Path
 
 from haushaltsbuch.models import Transaction
 from haushaltsbuch.reports import monthly_expense_report
-from haushaltsbuch.storage import JsonStorage
+from haushaltsbuch.storage import JsonStorage, parse_csv_transactions
 
 EXIT_OK = 0
 EXIT_INVALID_INPUT = 1
@@ -33,6 +35,9 @@ def _build_parser() -> argparse.ArgumentParser:
 
     report = commands.add_parser("report", help="show the expenses of a month per category")
     report.add_argument("month", help="YYYY-MM")
+
+    import_csv = commands.add_parser("import", help="import transactions from a CSV file")
+    import_csv.add_argument("csv_file", help="path to the CSV file")
     return parser
 
 
@@ -104,11 +109,41 @@ def _show_monthly_report(storage: JsonStorage, args: argparse.Namespace) -> int:
     return EXIT_OK
 
 
+def format_import_summary(imported: int, skipped: int) -> str:
+    transactions = "transaction" if imported == 1 else "transactions"
+    lines = "line" if skipped == 1 else "lines"
+    return f"Imported {imported} {transactions}, skipped {skipped} {lines}."
+
+
+def _import_transactions(storage: JsonStorage, args: argparse.Namespace) -> int:
+    cannot_read = f"Error: Cannot read file '{args.csv_file}'"
+    try:
+        text = Path(args.csv_file).read_text(encoding="utf-8-sig")
+    except (OSError, UnicodeDecodeError):
+        print(cannot_read, file=sys.stderr)
+        return EXIT_INVALID_INPUT
+    try:
+        result = parse_csv_transactions(text)
+    except csv.Error:
+        print(cannot_read, file=sys.stderr)
+        return EXIT_INVALID_INPUT
+    except ValueError as error:
+        print(f"Error: {error}", file=sys.stderr)
+        return EXIT_INVALID_INPUT
+    for line_error in result.errors:
+        print(f"Error: line {line_error.line_number}: {line_error.reason}", file=sys.stderr)
+    storage.add_all(result.transactions)
+    print(format_import_summary(len(result.transactions), len(result.errors)))
+    return EXIT_INVALID_INPUT if result.errors else EXIT_OK
+
+
 def main(argv: list[str] | None = None) -> int:
     args = _build_parser().parse_args(argv)
     storage = JsonStorage(args.file)
     if args.command == "new":
         return _add_transaction(storage, args)
+    if args.command == "import":
+        return _import_transactions(storage, args)
     if args.command == "report":
         return _show_monthly_report(storage, args)
     return _list_transactions(storage)

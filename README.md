@@ -72,6 +72,44 @@ $ PYTHONPATH=src .venv/bin/python -m haushaltsbuch.cli report 2026-13
 Error: Invalid month '2026-13', expected YYYY-MM
 ```
 
+### import
+
+Imports transactions from a CSV file (UTF-8, comma-separated) and appends them to the JSON file. The first line must be the header `date,amount,category,description`. Dates use `YYYY-MM-DD`, amounts use a dot as decimal separator, and `description` may be empty. Empty lines are skipped silently.
+
+Example file `march.csv`:
+
+```
+date,amount,category,description
+2026-03-01,-900.00,rent,March rent
+2026-03-03,-45.90,groceries,"Market, weekly shopping"
+2026-03-05,abc,groceries,Bakery
+2026-03-07,-12.00,hobby,Cinema
+2026-03-31,2500.00,salary,
+```
+
+```
+$ PYTHONPATH=src .venv/bin/python -m haushaltsbuch.cli import march.csv
+Error: line 4: invalid amount 'abc'
+Error: line 5: unknown category 'hobby'
+Imported 3 transactions, skipped 2 lines.
+```
+
+Each invalid line is reported on stderr with its line number (the header is line 1) and does not stop the import. The summary goes to stdout. The exit code is 1 if any line was skipped; the valid transactions are saved anyway.
+
+Errors that affect the whole import:
+
+```
+$ PYTHONPATH=src .venv/bin/python -m haushaltsbuch.cli import missing.csv
+Error: Cannot read file 'missing.csv'
+```
+
+```
+$ PYTHONPATH=src .venv/bin/python -m haushaltsbuch.cli import wrong.csv
+Error: Invalid header, expected date,amount,category,description
+```
+
+Both exit with code 1 and nothing is imported. A file with only the header imports 0 transactions and exits with code 0.
+
 ## Tests
 
 ```

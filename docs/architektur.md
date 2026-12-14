@@ -13,8 +13,8 @@ models  →  storage  →  reports  →  cli
 | Modul         | Aufgabe                                                                 | darf importieren                 |
 |---------------|-------------------------------------------------------------------------|----------------------------------|
 | `models.py`   | Fachliche Datentypen (`Transaction`), Validierung, `InvalidTransaction` | nur Standardbibliothek           |
-| `storage.py`  | Buchungen lesen und schreiben (`JsonStorage`)                           | `models`                         |
-| `reports.py`  | Auswertungen über Buchungen, z. B. Summen je Kategorie oder Monat (noch nicht angelegt) | `models`, bei Bedarf `storage`   |
+| `storage.py`  | Buchungen lesen und schreiben (`JsonStorage`), Buchungen aus CSV-Text einlesen (`parse_csv_transactions`) | `models`                         |
+| `reports.py`  | Auswertungen über Buchungen, z. B. Summen je Kategorie oder Monat       | `models`, bei Bedarf `storage`   |
 | `cli.py`      | Kommandozeile: Argumente parsen, Ausgabe formatieren, Exit-Code setzen  | alle Schichten                   |
 
 Regeln:
