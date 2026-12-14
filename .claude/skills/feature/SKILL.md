@@ -35,9 +35,12 @@ ihre Ergebnisse, prüfst sie mit pytest und ruff und hältst an, wo ich entschei
 1. Ist `$0` leer oder gibt es `docs/aufgaben/$0.md` nicht: Liste die Aufgaben aus „Stand“ auf,
    frag, welche gemeint ist, und hör auf.
 2. Branch: Laut `.claude/CLAUDE.md` gehört jede Aufgabe auf einen eigenen Branch `feat/$0`
-   (Kurzname aus dem Dateinamen). Bist du auf `main` und das Arbeitsverzeichnis ist sauber,
-   lege ihn mit `git switch -c feat/$0` an. Bist du auf einem anderen Branch oder gibt es
-   uncommittete Änderungen: **Halt**, nenne Branch und Änderungen, frag, wie es weitergeht.
+   (Kurzname aus dem Dateinamen). „Sauber“ heißt: `git status` zeigt keine Änderung außer
+   der Aufgabendatei `docs/aufgaben/$0.md` selbst (neu oder geändert); sie wandert mit auf den Branch.
+   - Auf `main` und sauber: lege den Branch mit `git switch -c feat/$0` an.
+   - Schon auf `feat/$0`: bleib dort; die Aufgabe wird fortgesetzt.
+   - Sonst (anderer Branch oder weitere Änderungen): **Halt**, nenne Branch und Änderungen,
+     frag, wie es weitergeht.
 3. Führe pytest und ruff einmal aus. Ist schon vorher etwas rot: **Halt** und melde es.
 
 ## Schritt 1: Planen
