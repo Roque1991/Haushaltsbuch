@@ -1,7 +1,8 @@
-"""Command line interface: haushaltsbuch new | list | report | import."""
+"""Command line interface: haushaltsbuch new | list | report | import | edit | delete."""
 
 import argparse
 import csv
+import dataclasses
 import datetime
 import re
 import sys
@@ -10,7 +11,7 @@ from pathlib import Path
 
 from haushaltsbuch.models import Transaction
 from haushaltsbuch.reports import monthly_expense_report
-from haushaltsbuch.storage import JsonStorage, parse_csv_transactions
+from haushaltsbuch.storage import JsonStorage, UnknownTransactionId, parse_csv_transactions
 
 EXIT_OK = 0
 EXIT_INVALID_INPUT = 1
@@ -38,28 +39,90 @@ def _build_parser() -> argparse.ArgumentParser:
 
     import_csv = commands.add_parser("import", help="import transactions from a CSV file")
     import_csv.add_argument("csv_file", help="path to the CSV file")
+
+    edit = commands.add_parser("edit", help="change fields of a transaction")
+    edit.add_argument("transaction_id", type=int)
+    edit.add_argument("--amount", default=None)
+    edit.add_argument("--category", default=None)
+    edit.add_argument("--description", default=None)
+    edit.add_argument("--date", default=None, help="YYYY-MM-DD")
+
+    delete = commands.add_parser("delete", help="delete a transaction")
+    delete.add_argument("transaction_id", type=int)
     return parser
 
 
-def _parse_transaction(args: argparse.Namespace) -> Transaction:
-    date = datetime.date.fromisoformat(args.date) if args.date else datetime.date.today()
-    return Transaction(date, Decimal(args.amount), args.category, args.description)
+def _parse_amount(text: str) -> Decimal:
+    return Decimal(text)
+
+
+def _parse_date(text: str) -> datetime.date:
+    return datetime.date.fromisoformat(text)
+
+
+def _print_error(message: object) -> int:
+    print(f"Error: {message}", file=sys.stderr)
+    return EXIT_INVALID_INPUT
 
 
 def _add_transaction(storage: JsonStorage, args: argparse.Namespace) -> int:
     try:
-        transaction = _parse_transaction(args)
+        date = _parse_date(args.date) if args.date else datetime.date.today()
+        transaction = Transaction(date, _parse_amount(args.amount), args.category, args.description)
     except (ValueError, InvalidOperation) as error:
-        print(f"Error: {error}", file=sys.stderr)
-        return EXIT_INVALID_INPUT
-    storage.add(transaction)
-    print("Transaction saved.")
+        return _print_error(error)
+    saved = storage.add(transaction)
+    print(f"Transaction {saved.id} saved.")
+    return EXIT_OK
+
+
+def _changes_from_args(args: argparse.Namespace) -> dict[str, object]:
+    changes: dict[str, object] = {}
+    if args.amount is not None:
+        changes["amount"] = _parse_amount(args.amount)
+    if args.category is not None:
+        changes["category"] = args.category
+    if args.description is not None:
+        changes["description"] = args.description
+    if args.date is not None:
+        changes["date"] = _parse_date(args.date)
+    return changes
+
+
+def _edit_transaction(storage: JsonStorage, args: argparse.Namespace) -> int:
+    if all(value is None for value in (args.amount, args.category, args.description, args.date)):
+        return _print_error(
+            "Nothing to change, use --amount, --category, --description or --date"
+        )
+    try:
+        changes = _changes_from_args(args)
+    except (ValueError, InvalidOperation) as error:
+        return _print_error(error)
+    try:
+        transaction = storage.get(args.transaction_id)
+    except UnknownTransactionId as error:
+        return _print_error(error)
+    try:
+        updated = dataclasses.replace(transaction, **changes)
+    except ValueError as error:
+        return _print_error(error)
+    storage.update(updated)
+    print(f"Transaction {updated.id} updated.")
+    return EXIT_OK
+
+
+def _delete_transaction(storage: JsonStorage, args: argparse.Namespace) -> int:
+    try:
+        deleted = storage.delete(args.transaction_id)
+    except UnknownTransactionId as error:
+        return _print_error(error)
+    print(f"Transaction {deleted.id} deleted.")
     return EXIT_OK
 
 
 def _list_transactions(storage: JsonStorage) -> int:
     for t in storage.all():
-        print(f"{t.date.isoformat()}  {t.amount:>10}  {t.category:<12}  {t.description}")
+        print(f"{t.id:>4}  {t.date.isoformat()}  {t.amount:>10}  {t.category:<12}  {t.description}")
     return EXIT_OK
 
 
@@ -142,6 +205,10 @@ def main(argv: list[str] | None = None) -> int:
     storage = JsonStorage(args.file)
     if args.command == "new":
         return _add_transaction(storage, args)
+    if args.command == "edit":
+        return _edit_transaction(storage, args)
+    if args.command == "delete":
+        return _delete_transaction(storage, args)
     if args.command == "import":
         return _import_transactions(storage, args)
     if args.command == "report":

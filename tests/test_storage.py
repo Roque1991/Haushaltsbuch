@@ -1,6 +1,8 @@
 import ast
 import csv
+import dataclasses
 import datetime
+import json
 import os
 import sys
 from decimal import Decimal
@@ -10,7 +12,7 @@ import pytest
 
 import haushaltsbuch
 from haushaltsbuch import storage
-from haushaltsbuch.models import Transaction
+from haushaltsbuch.models import InvalidTransaction, Transaction
 from haushaltsbuch.storage import JsonStorage
 
 
@@ -24,7 +26,7 @@ def test_added_transaction_can_be_loaded_again(tmp_path):
         datetime.date(2026, 12, 1), Decimal("-0.10"), "leisure", "chewing gum"
     )
     JsonStorage(path).add(transaction)
-    assert JsonStorage(path).all() == [transaction]
+    assert JsonStorage(path).all() == [dataclasses.replace(transaction, id=1)]
 
 
 HEADER = "date,amount,category,description\n"
@@ -163,7 +165,11 @@ def test_add_all_appends_to_existing_transactions_in_order(tmp_path):
     second = _transaction(3, "-3.00")
     book.add(old)
     book.add_all([first, second])
-    assert book.all() == [old, first, second]
+    assert book.all() == [
+        dataclasses.replace(old, id=1),
+        dataclasses.replace(first, id=2),
+        dataclasses.replace(second, id=3),
+    ]
 
 
 def test_add_all_writes_file_once(tmp_path, monkeypatch):
@@ -365,4 +371,200 @@ def test_add_keeps_existing_transactions_when_replace_fails(tmp_path, monkeypatc
     _make_failing(monkeypatch, "replace", OSError("cannot replace"))
     with pytest.raises(OSError):
         book.add(_transaction(3, "-3.00"))
-    assert book.all() == old
+    assert book.all() == [
+        dataclasses.replace(old[0], id=1),
+        dataclasses.replace(old[1], id=2),
+    ]
+
+
+def _write_records(path, records):
+    path.write_text(json.dumps(records), encoding="utf-8")
+
+
+def _record(day, amount="-1.00", id=None):
+    record = {
+        "date": f"2026-03-{day:02d}",
+        "amount": amount,
+        "category": "groceries",
+        "description": "",
+    }
+    if id is not None:
+        record = {"id": id, **record}
+    return record
+
+
+def _count_replace_calls(monkeypatch):
+    original_replace = os.replace
+    calls = []
+
+    def counting_replace(source, destination):
+        calls.append(destination)
+        return original_replace(source, destination)
+
+    monkeypatch.setattr(os, "replace", counting_replace)
+    return calls
+
+
+def test_add_assigns_ids_starting_at_one(tmp_path):
+    book = JsonStorage(tmp_path / "book.json")
+    book.add(_transaction(1, "-1.00"))
+    book.add(_transaction(2, "-2.00"))
+    assert [t.id for t in book.all()] == [1, 2]
+
+
+def test_add_returns_transaction_with_id(tmp_path):
+    transaction = _transaction(1, "-1.00")
+    saved = JsonStorage(tmp_path / "book.json").add(transaction)
+    assert saved == dataclasses.replace(transaction, id=1)
+
+
+def test_add_continues_after_highest_id(tmp_path):
+    path = tmp_path / "book.json"
+    _write_records(path, [_record(1, id=3), _record(2, id=7)])
+    saved = JsonStorage(path).add(_transaction(3, "-3.00"))
+    assert saved.id == 8
+
+
+def test_add_all_assigns_consecutive_ids_in_list_order(tmp_path):
+    book = JsonStorage(tmp_path / "book.json")
+    first = _transaction(1, "-1.00")
+    second = _transaction(2, "-2.00")
+    saved = book.add_all([first, second])
+    assert saved == [dataclasses.replace(first, id=1), dataclasses.replace(second, id=2)]
+    assert book.all() == saved
+
+
+def test_add_with_id_raises_value_error(tmp_path):
+    path = tmp_path / "book.json"
+    book = JsonStorage(path)
+    book.add(_transaction(1, "-1.00"))
+    before = path.read_bytes()
+    with pytest.raises(ValueError):
+        book.add(dataclasses.replace(_transaction(2, "-2.00"), id=5))
+    assert path.read_bytes() == before
+
+
+def test_add_all_with_id_raises_value_error_and_writes_nothing(tmp_path):
+    path = tmp_path / "book.json"
+    with pytest.raises(ValueError):
+        JsonStorage(path).add_all(
+            [_transaction(1, "-1.00"), dataclasses.replace(_transaction(2, "-2.00"), id=5)]
+        )
+    assert not path.exists()
+
+
+def test_id_is_first_key_and_a_number_in_file(tmp_path):
+    path = tmp_path / "book.json"
+    JsonStorage(path).add(_transaction(1, "-1.00"))
+    record = json.loads(path.read_text(encoding="utf-8"))[0]
+    assert next(iter(record)) == "id"
+    assert type(record["id"]) is int
+
+
+def test_delete_leaves_gap_and_next_id_continues(tmp_path):
+    book = JsonStorage(tmp_path / "book.json")
+    book.add_all([_transaction(1, "-1.00"), _transaction(2, "-2.00"), _transaction(3, "-3.00")])
+    book.delete(2)
+    assert [t.id for t in book.all()] == [1, 3]
+    assert book.add(_transaction(4, "-4.00")).id == 4
+
+
+def test_file_without_ids_gets_ids_in_file_order(tmp_path):
+    path = tmp_path / "book.json"
+    _write_records(path, [_record(1), _record(2), _record(3)])
+    assert [t.id for t in JsonStorage(path).all()] == [1, 2, 3]
+
+
+def test_mixed_file_assigns_missing_ids_after_highest_id(tmp_path):
+    path = tmp_path / "book.json"
+    _write_records(path, [_record(1), _record(2, id=5), _record(3), _record(4, id=2)])
+    assert [t.id for t in JsonStorage(path).all()] == [6, 5, 7, 2]
+
+
+def test_reading_does_not_change_file(tmp_path):
+    path = tmp_path / "book.json"
+    _write_records(path, [_record(1), _record(2, id=4)])
+    before = path.read_bytes()
+    JsonStorage(path).all()
+    assert path.read_bytes() == before
+
+
+def test_duplicate_ids_in_file_raise_value_error(tmp_path):
+    path = tmp_path / "book.json"
+    _write_records(path, [_record(1, id=2), _record(2, id=2)])
+    with pytest.raises(ValueError):
+        JsonStorage(path).all()
+
+
+@pytest.mark.parametrize("invalid_id", ["abc", 0])
+def test_invalid_id_in_file_raises_invalid_transaction(tmp_path, invalid_id):
+    path = tmp_path / "book.json"
+    _write_records(path, [_record(1, id=invalid_id)])
+    with pytest.raises(InvalidTransaction):
+        JsonStorage(path).all()
+
+
+def test_update_replaces_transaction_at_same_position(tmp_path):
+    book = JsonStorage(tmp_path / "book.json")
+    book.add_all([_transaction(1, "-1.00"), _transaction(2, "-2.00"), _transaction(3, "-3.00")])
+    middle = book.all()[1]
+    changed = dataclasses.replace(middle, amount=Decimal("-9.99"), description="changed")
+    book.update(changed)
+    stored = book.all()
+    assert stored[1] == changed
+    assert [t.id for t in stored] == [1, 2, 3]
+    assert [t.amount for t in stored] == [Decimal("-1.00"), Decimal("-9.99"), Decimal("-3.00")]
+
+
+def test_update_writes_file_once(tmp_path, monkeypatch):
+    book = JsonStorage(tmp_path / "book.json")
+    saved = book.add(_transaction(1, "-1.00"))
+    calls = _count_replace_calls(monkeypatch)
+    book.update(dataclasses.replace(saved, amount=Decimal("-2.00")))
+    assert len(calls) == 1
+
+
+def test_delete_removes_and_returns_transaction(tmp_path):
+    book = JsonStorage(tmp_path / "book.json")
+    first, second = book.add_all([_transaction(1, "-1.00"), _transaction(2, "-2.00")])
+    assert book.delete(first.id) == first
+    assert book.all() == [second]
+
+
+def test_delete_writes_file_once(tmp_path, monkeypatch):
+    book = JsonStorage(tmp_path / "book.json")
+    saved = book.add(_transaction(1, "-1.00"))
+    calls = _count_replace_calls(monkeypatch)
+    book.delete(saved.id)
+    assert len(calls) == 1
+
+
+def test_update_unknown_id_raises_unknown_transaction_id(tmp_path):
+    path = tmp_path / "book.json"
+    book = JsonStorage(path)
+    book.add(_transaction(1, "-1.00"))
+    before = path.read_bytes()
+    with pytest.raises(storage.UnknownTransactionId):
+        book.update(dataclasses.replace(_transaction(2, "-2.00"), id=99))
+    assert path.read_bytes() == before
+
+
+def test_delete_unknown_id_raises_unknown_transaction_id(tmp_path):
+    path = tmp_path / "book.json"
+    book = JsonStorage(path)
+    book.add(_transaction(1, "-1.00"))
+    before = path.read_bytes()
+    with pytest.raises(storage.UnknownTransactionId):
+        book.delete(99)
+    assert path.read_bytes() == before
+
+
+def test_delete_on_missing_file_raises_and_creates_no_file(tmp_path):
+    path = tmp_path / "book.json"
+    with pytest.raises(storage.UnknownTransactionId):
+        JsonStorage(path).delete(1)
+    assert not path.exists()
+
+
+def test_unknown_transaction_id_is_lookup_error():
+    assert issubclass(storage.UnknownTransactionId, LookupError)

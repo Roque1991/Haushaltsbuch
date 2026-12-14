@@ -14,7 +14,8 @@ paths:
 
 ## Fehler und Exit-Codes
 
-- Fehler aus Benutzereingaben (`InvalidTransaction`, ungültiges Datum, `InvalidOperation` beim Betrag) abfangen und als eine Zeile `Error: <message>` nach `stderr` schreiben, ohne Traceback.
+- Fehler aus Benutzereingaben (`InvalidTransaction`, ungültiges Datum, `InvalidOperation` beim Betrag, `UnknownTransactionId`) abfangen und als eine Zeile `Error: <message>` nach `stderr` schreiben, ohne Traceback.
+- Aufrufe von `storage` nie in einen `try`-Block legen, der `ValueError` abfängt; Fehler einer kaputten Datei müssen als Traceback durchkommen.
 - Danach `EXIT_INVALID_INPUT` (1) zurückgeben, bei Erfolg `EXIT_OK` (0). Exit-Codes nur über diese Konstanten, keine nackten Zahlen.
 - `main(argv)` gibt den Exit-Code zurück und ruft nicht selbst `sys.exit` auf; das passiert nur im `if __name__ == "__main__"`-Block.
 - Unerwartete Fehler (z. B. kaputte JSON-Datei) nicht abfangen.

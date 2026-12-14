@@ -20,6 +20,7 @@ class Transaction:
     amount: Decimal
     category: str
     description: str = ""
+    id: int | None = None
 
     def __post_init__(self) -> None:
         if not isinstance(self.amount, Decimal) or not self.amount.is_finite():
@@ -32,3 +33,7 @@ class Transaction:
             )
         if self.category not in CATEGORIES:
             raise InvalidTransaction(f"unknown category {self.category!r}")
+        if self.id is not None and (
+            not isinstance(self.id, int) or isinstance(self.id, bool) or self.id < 1
+        ):
+            raise InvalidTransaction(f"Id must be None or an integer >= 1: {self.id!r}")

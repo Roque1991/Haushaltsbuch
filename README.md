@@ -1,6 +1,6 @@
 # Haushaltsbuch
 
-A command line tool to record household transactions, list them and report the monthly expenses per category. Data is stored in a JSON file.
+A command line tool to record household transactions, correct or delete them, list them and report the monthly expenses per category. Data is stored in a JSON file.
 
 ## Requirements
 
@@ -26,23 +26,57 @@ PYTHONPATH=src .venv/bin/python -m haushaltsbuch.cli --file budget.json list
 
 Amounts: positive values are income, negative values are expenses. Categories: `groceries`, `rent`, `transport`, `leisure`, `salary`, `other`.
 
+Every saved transaction has an ID. The ID is shown by `list` and is used by `edit` and `delete`. IDs are never reused for other transactions while they exist and are not renumbered after a deletion. Files written before IDs existed get IDs when they are read.
+
 ### new
 
-Adds a transaction. `--date` defaults to today (`YYYY-MM-DD`), `--description` is optional.
+Adds a transaction and prints its ID. `--date` defaults to today (`YYYY-MM-DD`), `--description` is optional.
 
 ```
 $ PYTHONPATH=src .venv/bin/python -m haushaltsbuch.cli new -12.50 groceries --description "shopping" --date 2026-03-05
-Transaction saved.
+Transaction 2 saved.
 ```
 
 ### list
 
-Shows all transactions in the JSON file.
+Shows all transactions in the JSON file, with the ID as first column.
 
 ```
 $ PYTHONPATH=src .venv/bin/python -m haushaltsbuch.cli list
-2026-03-01     -900.00  rent          March rent
-2026-03-05      -12.50  groceries     shopping
+   1  2026-03-01     -900.00  rent          March rent
+   2  2026-03-05      -12.50  groceries     shopping
+```
+
+### edit
+
+Changes one or more fields of the transaction with the given ID. Options: `--amount`, `--category`, `--description` and `--date` (same formats as `new`). Fields without an option stay unchanged. `--description ""` clears the description.
+
+```
+$ PYTHONPATH=src .venv/bin/python -m haushaltsbuch.cli edit 2 --amount -14.20 --description "weekly shopping"
+Transaction 2 updated.
+```
+
+Without any option, or with an invalid value, the command fails with exit code 1 and the file stays unchanged:
+
+```
+$ PYTHONPATH=src .venv/bin/python -m haushaltsbuch.cli edit 2
+Error: Nothing to change, use --amount, --category, --description or --date
+```
+
+### delete
+
+Deletes the transaction with the given ID.
+
+```
+$ PYTHONPATH=src .venv/bin/python -m haushaltsbuch.cli delete 2
+Transaction 2 deleted.
+```
+
+An unknown ID gives exit code 1 and the file stays unchanged:
+
+```
+$ PYTHONPATH=src .venv/bin/python -m haushaltsbuch.cli delete 2
+Error: Unknown transaction id 2
 ```
 
 ### report
