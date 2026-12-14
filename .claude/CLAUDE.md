@@ -3,6 +3,7 @@ Das Projekt ist ein Haushaltsbuch, mit dem verschiedene Haushaltskosten gebucht,
 ## Befehle
 
 - Tests: `.venv/bin/python -m pytest`
+- Lint: `.venv/bin/ruff check`
 - App starten: `PYTHONPATH=src .venv/bin/python -m haushaltsbuch.cli list`
   (Buchung anlegen: `... -m haushaltsbuch.cli new -12.50 groceries --description "shopping"`; eigene Datei mit `--file pfad.json` vor dem Unterbefehl)
 
@@ -16,15 +17,30 @@ Das Projekt ist ein Haushaltsbuch, mit dem verschiedene Haushaltskosten gebucht,
 - `print`, `sys.exit` und `argparse` nur in `cli.py`. `main(argv)` gibt den Exit-Code als `int` zurück, statt selbst `sys.exit` aufzurufen.
 - Erlaubte Kategorien stehen nur in `CATEGORIES` in `models.py`; neue Kategorien dort ergänzen, nirgends sonst hart codieren. `Transaction` ist unveränderlich: Änderungen über `dataclasses.replace`.
 - Tests schreiben nur in `tmp_path`; CLI-Tests rufen `main([...])` immer mit `--file` auf, damit keine `haushaltsbuch.json` im Projekt entsteht.
-- Source Code auf Englisch: Modul-, Klassen-, Funktions- und Variablennamen, Docstrings, Kommentare, CLI-Befehle, Ausgaben, Fehlermeldungen und Testnamen. Nur die Dokumentation unter `docs/` und diese Datei sind deutsch.
+- Source Code auf Englisch: Modul-, Klassen-, Funktions- und Variablennamen, Docstrings, Kommentare, CLI-Befehle, Ausgaben, Fehlermeldungen und Testnamen. Commit-Nachrichten und PR-Beschreibungen ebenfalls englisch. Nur die Dokumentation unter `docs/` und diese Datei sind deutsch.
 - Prinzipien des Test Driven Development befolgen
 - Prinzip des Clean Code befolgen --> sprechende Namen, keine Kommentare wenn nicht notwendig 
 
 ## Agententeam
 
-- wird später definiert
+Definitionen in `.claude/agents/`. Ablauf je Aufgabe aus `docs/aufgaben/`:
+
+1. `architekt` (opus): schlägt einen Plan vor; der Aufrufer speichert ihn unter `docs/plaene/<aufgabe>.md`. Ändert keine Dateien.
+2. `tester` (sonnet): schreibt die Tests nach dem Plan, bevor es Code gibt, prüft, dass die neuen Tests rot sind, und meldet das (z. B. „5 neue Tests, alle rot, wie erwartet“). Ändert nichts unter `src/`.
+3. `entwickler` (sonnet): schreibt Code, bis alle Tests grün sind und `ruff check` keinen Befund meldet. Meldet vermutlich falsche Tests, statt sie zu ändern. Ändert nichts unter `tests/`.
+4. `reviewer` (opus): prüft die Änderungen und stuft Befunde als `kritisch` / `sollte` / `Kleinigkeit` ein; bei mindestens einem `kritisch` folgt eine weitere Runde: Befunde in `tests/` behebt der `tester`, Befunde in `src/` der `entwickler`, danach prüft der `reviewer` erneut. Der Aufrufer speichert den Befund unter `docs/reviews/<aufgabe>.md`. Ändert keinen Code.
+5. `doku-schreiber` (haiku): zieht `README.md` und `CHANGELOG.md` nach. Ändert weder Code noch Tests.
+
+Der Skill `/feature <aufgabe>` führt diesen Ablauf aus. Er hält fest nach dem Plan an und wartet auf die Freigabe des Nutzers; danach läuft er durch und hält nur bei Problemen an (Tests rot aus dem falschen Grund, vermutlich falsche Tests, nach zwei Review-Runden noch `kritisch`). Ruft man die Agenten einzeln auf, entscheidet der Nutzer nach jedem Schritt, ob es weitergeht.
 
 ## Arbeitsweise
 
-- Vor jedem Abschluss bzw. Commit laufen alle Tests und müssen grün sein.
+- Vor jedem Abschluss bzw. Commit laufen alle Tests und müssen grün sein, und `ruff check` meldet keinen Befund.
+
+## Branches und Merge
+
+- Ein Branch pro Aufgabe, von `main` aus, benannt nach der Aufgabe: `feat/<nr>-<kurzname>`, z. B. `feat/02-jahresbericht`.
+- Änderungen an Werkzeugen (Agenten, Skills, Einstellungen, Regeln) in einem eigenen kleinen Branch `chore/<thema>`, zeitnah gemergt, damit folgende Aufgaben sie nutzen.
+- Gemergt wird, wenn der Ablauf des Agententeams durch ist: Review ohne `kritisch`, alle Tests grün, `ruff check` ohne Befund, README und CHANGELOG nachgezogen.
+- Nach `main` nur über einen Pull Request, nie direkt pushen.
 
