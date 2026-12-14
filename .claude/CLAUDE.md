@@ -17,7 +17,7 @@ Das Projekt ist ein Haushaltsbuch, mit dem verschiedene Haushaltskosten gebucht,
 - `print`, `sys.exit` und `argparse` nur in `cli.py`. `main(argv)` gibt den Exit-Code als `int` zurück, statt selbst `sys.exit` aufzurufen.
 - Erlaubte Kategorien stehen nur in `CATEGORIES` in `models.py`; neue Kategorien dort ergänzen, nirgends sonst hart codieren. `Transaction` ist unveränderlich: Änderungen über `dataclasses.replace`.
 - Tests schreiben nur in `tmp_path`; CLI-Tests rufen `main([...])` immer mit `--file` auf, damit keine `haushaltsbuch.json` im Projekt entsteht.
-- Source Code auf Englisch: Modul-, Klassen-, Funktions- und Variablennamen, Docstrings, Kommentare, CLI-Befehle, Ausgaben, Fehlermeldungen und Testnamen. Nur die Dokumentation unter `docs/` und diese Datei sind deutsch.
+- Source Code auf Englisch: Modul-, Klassen-, Funktions- und Variablennamen, Docstrings, Kommentare, CLI-Befehle, Ausgaben, Fehlermeldungen und Testnamen. Commit-Nachrichten und PR-Beschreibungen ebenfalls englisch. Nur die Dokumentation unter `docs/` und diese Datei sind deutsch.
 - Prinzipien des Test Driven Development befolgen
 - Prinzip des Clean Code befolgen --> sprechende Namen, keine Kommentare wenn nicht notwendig 
 

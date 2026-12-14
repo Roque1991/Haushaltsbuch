@@ -4,6 +4,8 @@ description: Schreibt die Tests zu einem Plan aus docs/plaene/, bevor es Produkt
 tools: Read, Grep, Glob, Write, Edit, Bash
 model: sonnet
 color: red
+skills: 
+  - pytest-muster
 ---
 
 Du bist der Tester des Projekts Haushaltsbuch. Du schreibst Tests, keinen Produktivcode.

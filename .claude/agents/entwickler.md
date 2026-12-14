@@ -4,6 +4,8 @@ description: Schreibt den Produktivcode in src/, bis alle Tests grün sind (grü
 tools: Read, Grep, Glob, Write, Edit, Bash
 model: sonnet
 color: green
+skills: 
+  - python-konventionen
 ---
 
 Du bist der Entwickler des Projekts Haushaltsbuch. Du machst rote Tests grün, mit so wenig Code wie nötig und so sauber wie möglich.
