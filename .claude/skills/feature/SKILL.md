@@ -70,8 +70,9 @@ Sonst rufe den Agenten `architekt` auf. Auftrag:
 > Frage (auch die unter „Offene Fragen“ in der Aufgabendatei) selbst nach deiner Empfehlung und
 > liste jede Entscheidung mit einem Satz Begründung unter `## Automatisch getroffene Entscheidungen`.
 > Unter „Risiken und offene Fragen“ bleibt nur, was die Umsetzung nicht blockiert.
-> Erfordert die Aufgabe eine Änderung an `docs/architektur.md`, gib die neuen Zeilen wörtlich in
-> einem Abschnitt `## Änderung an docs/architektur.md` an. Du änderst keine Dateien; gib nur den
+> Erfordert die Aufgabe eine Änderung an `docs/architektur.md` oder an einer Regeldatei unter
+> `.claude/rules/`, gib die neuen Zeilen wörtlich in einem Abschnitt `## Änderung an docs/architektur.md`
+> bzw. `## Änderung an .claude/rules/<datei>` an. Du änderst keine Dateien; gib nur den
 > Plan zurück, beginnend mit `# Plan: …`.
 
 Speichere die Antwort unverändert unter `docs/plaene/$0.md`.
@@ -147,7 +148,8 @@ Werte die Zeile `kritisch: <n>, …` aus:
 
 ## Schritt 6: Doku
 
-1. Enthält der Plan `## Änderung an docs/architektur.md`, überträgst du diese Zeilen selbst wörtlich.
+1. Enthält der Plan `## Änderung an docs/architektur.md` oder `## Änderung an .claude/rules/<datei>`,
+   überträgst du diese Zeilen selbst wörtlich. Andere Dateien unter `.claude/` änderst du nie.
 2. Rufe den Agenten `doku-schreiber` auf. Auftrag:
 
    > Die Aufgabe `docs/aufgaben/$0.md` ist umgesetzt (Review: `docs/reviews/$0.md`). Ziehe `README.md`
@@ -165,7 +167,7 @@ Werte die Zeile `kritisch: <n>, …` aus:
    unter der ersten Überschrift ein.
 3. Stage einzeln genau die Dateien, die dieser Lauf geändert oder angelegt hat: unter `src/`, `tests/`,
    `docs/aufgaben/$0.md`, `docs/plaene/$0.md`, `docs/reviews/$0.md`, `docs/architektur.md`,
-   `README.md`, `CHANGELOG.md`. Nie Dateien mit Geheimnissen (`.env`, `*.local.*`), nie fremde
+   `.claude/rules/*.md` (nur aus Schritt 6.1), `README.md`, `CHANGELOG.md`. Nie Dateien mit Geheimnissen (`.env`, `*.local.*`), nie fremde
    Änderungen aus Schritt 0, nie andere Aufgabendateien.
 4. Commit mit englischer Nachricht: Betreff im Imperativ, höchstens 60 Zeichen, ohne Punkt, endet auf
    `(task <nr>)`; nach einer Leerzeile zwei bis vier Zeilen *was* und *warum*; als letzte Zeile nach
