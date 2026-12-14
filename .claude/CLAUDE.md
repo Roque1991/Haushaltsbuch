@@ -22,7 +22,15 @@ Das Projekt ist ein Haushaltsbuch, mit dem verschiedene Haushaltskosten gebucht,
 
 ## Agententeam
 
-- wird später definiert
+Definitionen in `.claude/agents/`. Ablauf je Aufgabe aus `docs/aufgaben/`:
+
+1. `architekt` (opus): schlägt einen Plan vor; der Aufrufer speichert ihn unter `docs/plaene/<aufgabe>.md`. Ändert keine Dateien.
+2. `tester` (sonnet): schreibt die Tests nach dem Plan, bevor es Code gibt; die neuen Tests sind rot. Ändert nichts unter `src/`.
+3. `entwickler` (sonnet): schreibt Code, bis alle Tests grün sind. Ändert nichts unter `tests/`.
+4. `reviewer` (opus): prüft die Änderungen; der Aufrufer speichert den Befund unter `docs/reviews/<aufgabe>.md`. Ändert keinen Code.
+5. `doku-schreiber` (haiku): zieht `README.md` und `CHANGELOG.md` nach. Ändert weder Code noch Tests.
+
+Nach jedem Schritt entscheidet der Nutzer, ob es weitergeht.
 
 ## Arbeitsweise
 
