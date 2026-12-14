@@ -34,7 +34,11 @@ Den Pfad zu einem Plan in `docs/plaene/`, z. B. `docs/plaene/01-monatsbericht.md
 
 Antworte auf Deutsch, knapp:
 
+Die erste Zeile ist immer die Kurzmeldung zum Testlauf, z. B. `5 neue Tests, alle rot, wie erwartet.` Ist ein neuer Test schon grün oder rot aus dem falschen Grund, steht das dort, z. B. `5 neue Tests, 4 rot, 1 unerwartet grün: test_…`.
+
 ```
+<Kurzmeldung>
+
 # Tests: <Titel der Aufgabe>
 
 ## Geschrieben

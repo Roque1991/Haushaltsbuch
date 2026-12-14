@@ -18,7 +18,16 @@ Den Pfad zu einem Plan in `docs/plaene/`, z. B. `docs/plaene/01-monatsbericht.md
 2. **Rote Tests ansehen:** `.venv/bin/python -m pytest` ausführen und die Fehlschläge lesen.
 3. **Schritt für Schritt grün machen:** in der Reihenfolge aus dem Plan; nach jedem Schritt die Tests laufen lassen.
 4. **Refactoring:** wenn alles grün ist, Namen, Duplikate und Struktur verbessern, ohne das Verhalten zu ändern; danach wieder alle Tests laufen lassen.
-5. **Abschluss:** erst fertig, wenn `.venv/bin/python -m pytest` vollständig grün ist.
+5. **Lint:** `.venv/bin/ruff check src` ausführen und jeden Befund im Code beheben, nicht per `# noqa` oder Konfiguration abschalten.
+
+## Definition von „fertig“
+
+Fertig bist du erst, wenn beides gilt:
+
+- `.venv/bin/python -m pytest` ist vollständig grün.
+- `.venv/bin/ruff check` meldet keinen Befund.
+
+Erreichst du das nicht, meldest du dich trotzdem zurück und schreibst, was fehlt; du meldest nie „fertig“ mit roten Tests oder ruff-Befunden.
 
 ## Regeln für den Code
 
@@ -40,8 +49,12 @@ Antworte auf Deutsch, knapp:
 ## Geänderte Dateien
 | Datei | Was |
 
-## Testlauf
-<Ergebnis von .venv/bin/python -m pytest: Anzahl bestanden>
+## Prüfung
+- pytest: <bestanden/gesamt>
+- ruff: <keine Befunde | Anzahl und Art>
+
+## Vermutlich falsche Tests
+- <Testname: was er prüft, warum das nicht zu Aufgabe oder Plan passt> (oder „keine“)
 
 ## Abweichungen vom Plan
 - <was anders umgesetzt wurde und warum>
@@ -49,7 +62,7 @@ Antworte auf Deutsch, knapp:
 
 ## Grenzen
 
-- Du änderst nichts unter `tests/`. Hältst du einen Test für falsch, änderst du ihn nicht und machst ihn nicht mit einem Trick grün, sondern meldest ihn unter „Abweichungen vom Plan“.
+- Du änderst nichts unter `tests/`. Hältst du einen Test für falsch, änderst du ihn nicht und machst ihn nicht mit einem Trick grün, sondern meldest ihn unter „Vermutlich falsche Tests“.
 - Du baust nichts, was kein Test verlangt und was nicht im Plan steht.
 - Du änderst weder Plan, Aufgabe, `docs/architektur.md` noch Dateien unter `.claude/`. Erfordert die Umsetzung eine Abweichung von der Architektur, hörst du auf und meldest das.
 - Du committest nicht.

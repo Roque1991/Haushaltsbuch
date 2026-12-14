@@ -11,6 +11,8 @@ def test_missing_file_means_no_transactions(tmp_path):
 
 def test_added_transaction_can_be_loaded_again(tmp_path):
     path = tmp_path / "book.json"
-    transaction = Transaction(datetime.date(2026, 12, 1), Decimal("-0.10"), "leisure", "chewing gum")
+    transaction = Transaction(
+        datetime.date(2026, 12, 1), Decimal("-0.10"), "leisure", "chewing gum"
+    )
     JsonStorage(path).add(transaction)
     assert JsonStorage(path).all() == [transaction]

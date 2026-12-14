@@ -8,7 +8,9 @@ from haushaltsbuch.models import InvalidTransaction, Transaction
 
 
 def test_valid_transaction_is_immutable():
-    transaction = Transaction(datetime.date(2026, 12, 1), Decimal("-12.50"), "groceries", "weekly shopping")
+    transaction = Transaction(
+        datetime.date(2026, 12, 1), Decimal("-12.50"), "groceries", "weekly shopping"
+    )
     with pytest.raises(dataclasses.FrozenInstanceError):
         transaction.amount = Decimal("1")  # type: ignore[misc]
 

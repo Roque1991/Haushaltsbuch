@@ -3,6 +3,7 @@ Das Projekt ist ein Haushaltsbuch, mit dem verschiedene Haushaltskosten gebucht,
 ## Befehle
 
 - Tests: `.venv/bin/python -m pytest`
+- Lint: `.venv/bin/ruff check`
 - App starten: `PYTHONPATH=src .venv/bin/python -m haushaltsbuch.cli list`
   (Buchung anlegen: `... -m haushaltsbuch.cli new -12.50 groceries --description "shopping"`; eigene Datei mit `--file pfad.json` vor dem Unterbefehl)
 
@@ -25,14 +26,14 @@ Das Projekt ist ein Haushaltsbuch, mit dem verschiedene Haushaltskosten gebucht,
 Definitionen in `.claude/agents/`. Ablauf je Aufgabe aus `docs/aufgaben/`:
 
 1. `architekt` (opus): schlägt einen Plan vor; der Aufrufer speichert ihn unter `docs/plaene/<aufgabe>.md`. Ändert keine Dateien.
-2. `tester` (sonnet): schreibt die Tests nach dem Plan, bevor es Code gibt; die neuen Tests sind rot. Ändert nichts unter `src/`.
-3. `entwickler` (sonnet): schreibt Code, bis alle Tests grün sind. Ändert nichts unter `tests/`.
-4. `reviewer` (opus): prüft die Änderungen; der Aufrufer speichert den Befund unter `docs/reviews/<aufgabe>.md`. Ändert keinen Code.
+2. `tester` (sonnet): schreibt die Tests nach dem Plan, bevor es Code gibt, prüft, dass die neuen Tests rot sind, und meldet das (z. B. „5 neue Tests, alle rot, wie erwartet“). Ändert nichts unter `src/`.
+3. `entwickler` (sonnet): schreibt Code, bis alle Tests grün sind und `ruff check` keinen Befund meldet. Meldet vermutlich falsche Tests, statt sie zu ändern. Ändert nichts unter `tests/`.
+4. `reviewer` (opus): prüft die Änderungen und stuft Befunde als `kritisch` / `sollte` / `Kleinigkeit` ein; bei mindestens einem `kritisch` folgt eine weitere Runde ab Schritt 3. Der Aufrufer speichert den Befund unter `docs/reviews/<aufgabe>.md`. Ändert keinen Code.
 5. `doku-schreiber` (haiku): zieht `README.md` und `CHANGELOG.md` nach. Ändert weder Code noch Tests.
 
 Nach jedem Schritt entscheidet der Nutzer, ob es weitergeht.
 
 ## Arbeitsweise
 
-- Vor jedem Abschluss bzw. Commit laufen alle Tests und müssen grün sein.
+- Vor jedem Abschluss bzw. Commit laufen alle Tests und müssen grün sein, und `ruff check` meldet keinen Befund.
 
