@@ -110,6 +110,10 @@ Error: Invalid header, expected date,amount,category,description
 
 Both exit with code 1 and nothing is imported. A file with only the header imports 0 transactions and exits with code 0.
 
+## Data file
+
+The JSON file is written atomically: the new content goes to a temporary file in the same directory, which then replaces the JSON file. If saving is interrupted, the file keeps its previous content. Files written by the program get the permissions `0600`, so only the owner can read or write them.
+
 ## Tests
 
 ```

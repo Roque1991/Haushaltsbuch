@@ -1,5 +1,6 @@
 import csv
 import datetime
+import os
 from decimal import Decimal
 
 import pytest
@@ -280,3 +281,12 @@ def test_import_without_file_argument_exits_with_code_2(tmp_path):
 )
 def test_format_import_summary(imported, skipped, expected):
     assert cli.format_import_summary(imported, skipped) == expected
+
+
+def test_new_does_not_catch_storage_error(tmp_path, monkeypatch):
+    def failing_replace(source, destination):
+        raise OSError("disk full")
+
+    monkeypatch.setattr(os, "replace", failing_replace)
+    with pytest.raises(OSError, match="disk full"):
+        main(["--file", str(tmp_path / "book.json"), "new", "-12.50", "groceries"])

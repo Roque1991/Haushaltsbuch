@@ -13,7 +13,7 @@ models  →  storage  →  reports  →  cli
 | Modul         | Aufgabe                                                                 | darf importieren                 |
 |---------------|-------------------------------------------------------------------------|----------------------------------|
 | `models.py`   | Fachliche Datentypen (`Transaction`), Validierung, `InvalidTransaction` | nur Standardbibliothek           |
-| `storage.py`  | Buchungen lesen und schreiben (`JsonStorage`), Buchungen aus CSV-Text einlesen (`parse_csv_transactions`) | `models`                         |
+| `storage.py`  | Buchungen lesen und atomar schreiben (`JsonStorage`, `write_text_atomically`), Buchungen aus CSV-Text einlesen (`parse_csv_transactions`) | `models`                         |
 | `reports.py`  | Auswertungen über Buchungen, z. B. Summen je Kategorie oder Monat       | `models`, bei Bedarf `storage`   |
 | `cli.py`      | Kommandozeile: Argumente parsen, Ausgabe formatieren, Exit-Code setzen  | alle Schichten                   |
 
@@ -40,9 +40,16 @@ Vorzeichen: Positive Beträge sind Einnahmen, negative Ausgaben. Ein Betrag von 
 
 - Ungültige fachliche Daten werfen `InvalidTransaction` (definiert in `models.py`, abgeleitet von `ValueError`). Die Prüfung steht in `Transaction.__post_init__`, sodass es keine ungültige `Transaction` geben kann.
 - Tiefere Schichten fangen Fehler nicht ab und geben nichts aus. Sie werfen Exceptions und überlassen die Reaktion dem Aufrufer.
+- Ausnahme Aufräumen: Eine tiefere Schicht darf eine Exception (auch `BaseException` wie `KeyboardInterrupt`) kurz abfangen, um eigene Zwischenstände zu beseitigen (z. B. eine temporäre Datei löschen), muss sie danach aber mit `raise` unverändert weiterwerfen.
 - Nur `cli.py` fängt Fehler ab, die auf Benutzereingaben zurückgehen, also `InvalidTransaction`, ein ungültiges Datum oder einen nicht lesbaren Betrag. Es schreibt eine kurze Meldung `Error: …` nach `stderr` und gibt **Exit-Code 1** zurück.
 - Bei Erfolg gibt `main()` **0** zurück. Fehler in der Benutzung der Kommandozeile selbst (unbekannter Befehl, fehlendes Argument) meldet `argparse` mit Exit-Code 2.
 - Unerwartete Fehler (Programmfehler, kaputte Datei) werden nicht verschluckt, sondern brechen mit Traceback ab. So fallen sie auf, statt falsche Daten zu erzeugen.
+
+## Dateien schreiben
+
+- Dateien mit Nutzerdaten werden nur über `write_text_atomically` in `storage.py` geschrieben: erst vollständig in eine temporäre Datei `.<name>.*.tmp` im selben Verzeichnis, dann `flush` und `os.fsync`, dann ein einziges `os.replace`.
+- So ist die Zieldatei nach einem Abbruch (Absturz, Strg+C, volle Platte) entweder ganz alt oder ganz neu, nie halb geschrieben.
+- Neu geschriebene Dateien haben die Rechte `0600` (nur der Besitzer darf lesen und schreiben), weil `tempfile` sie so anlegt; für private Finanzdaten ist das gewollt.
 
 ## Abhängigkeiten
 

@@ -16,3 +16,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Changed
 
 - Change the error for an unknown category to `unknown category '<name>'`, for `new` and `import` alike.
+- Change saving to write a temporary file first and then replace the JSON file, so an interrupted save no longer corrupts it.
+
+### Security
+
+- Restrict newly written JSON files to owner read and write (`0600`).

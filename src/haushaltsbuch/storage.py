@@ -4,6 +4,8 @@ import csv
 import datetime
 import io
 import json
+import os
+import tempfile
 from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
@@ -99,7 +101,24 @@ class JsonStorage:
         if not transactions:
             return
         records = [_to_record(t) for t in self.all() + transactions]
-        self.path.write_text(json.dumps(records, ensure_ascii=False, indent=2), encoding="utf-8")
+        write_text_atomically(self.path, json.dumps(records, ensure_ascii=False, indent=2))
+
+
+def write_text_atomically(path: Path, text: str) -> None:
+    """Write text as UTF-8 so that path is afterwards either fully old or fully new."""
+    file_descriptor, temporary_name = tempfile.mkstemp(
+        dir=path.parent, prefix=f".{path.name}.", suffix=".tmp"
+    )
+    temporary_path = Path(temporary_name)
+    try:
+        with open(file_descriptor, "w", encoding="utf-8") as temporary_file:
+            temporary_file.write(text)
+            temporary_file.flush()
+            os.fsync(temporary_file.fileno())
+        os.replace(temporary_path, path)
+    except BaseException:
+        temporary_path.unlink(missing_ok=True)
+        raise
 
 
 def _to_record(transaction: Transaction) -> dict[str, str]:
