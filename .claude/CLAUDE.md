@@ -37,3 +37,10 @@ Nach jedem Schritt entscheidet der Nutzer, ob es weitergeht.
 
 - Vor jedem Abschluss bzw. Commit laufen alle Tests und müssen grün sein, und `ruff check` meldet keinen Befund.
 
+## Branches und Merge
+
+- Ein Branch pro Aufgabe, von `main` aus, benannt nach der Aufgabe: `feat/<nr>-<kurzname>`, z. B. `feat/02-jahresbericht`.
+- Änderungen an Werkzeugen (Agenten, Skills, Einstellungen, Regeln) in einem eigenen kleinen Branch `chore/<thema>`, zeitnah gemergt, damit folgende Aufgaben sie nutzen.
+- Gemergt wird, wenn der Ablauf des Agententeams durch ist: Review ohne `kritisch`, alle Tests grün, `ruff check` ohne Befund, README und CHANGELOG nachgezogen.
+- Nach `main` nur über einen Pull Request, nie direkt pushen.
+
