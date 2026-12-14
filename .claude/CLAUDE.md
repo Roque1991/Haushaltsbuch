@@ -31,7 +31,7 @@ Definitionen in `.claude/agents/`. Ablauf je Aufgabe aus `docs/aufgaben/`:
 4. `reviewer` (opus): prüft die Änderungen und stuft Befunde als `kritisch` / `sollte` / `Kleinigkeit` ein; bei mindestens einem `kritisch` folgt eine weitere Runde: Befunde in `tests/` behebt der `tester`, Befunde in `src/` der `entwickler`, danach prüft der `reviewer` erneut. Der Aufrufer speichert den Befund unter `docs/reviews/<aufgabe>.md`. Ändert keinen Code.
 5. `doku-schreiber` (haiku): zieht `README.md` und `CHANGELOG.md` nach. Ändert weder Code noch Tests.
 
-Nach jedem Schritt entscheidet der Nutzer, ob es weitergeht.
+Der Skill `/feature <aufgabe>` führt diesen Ablauf aus. Er hält fest nach dem Plan an und wartet auf die Freigabe des Nutzers; danach läuft er durch und hält nur bei Problemen an (Tests rot aus dem falschen Grund, vermutlich falsche Tests, nach zwei Review-Runden noch `kritisch`). Ruft man die Agenten einzeln auf, entscheidet der Nutzer nach jedem Schritt, ob es weitergeht.
 
 ## Arbeitsweise
 
