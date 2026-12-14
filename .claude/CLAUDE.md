@@ -43,4 +43,5 @@ Der Skill `/feature <aufgabe>` führt diesen Ablauf aus. Er hält fest nach dem 
 - Änderungen an Werkzeugen (Agenten, Skills, Einstellungen, Regeln) in einem eigenen kleinen Branch `chore/<thema>`, zeitnah gemergt, damit folgende Aufgaben sie nutzen.
 - Gemergt wird, wenn der Ablauf des Agententeams durch ist: Review ohne `kritisch`, alle Tests grün, `ruff check` ohne Befund, README und CHANGELOG nachgezogen.
 - Nach `main` nur über einen Pull Request, nie direkt pushen.
+- Nach dem Merge wird der Branch lokal und auf GitHub gelöscht, nur wenn er vollständig in `main` enthalten ist (`git branch -d`, nie `-D`). Danach auf `main` wechseln und den neuen Stand holen.
 
