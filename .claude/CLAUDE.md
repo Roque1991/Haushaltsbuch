@@ -28,7 +28,7 @@ Definitionen in `.claude/agents/`. Ablauf je Aufgabe aus `docs/aufgaben/`:
 1. `architekt` (opus): schlägt einen Plan vor; der Aufrufer speichert ihn unter `docs/plaene/<aufgabe>.md`. Ändert keine Dateien.
 2. `tester` (sonnet): schreibt die Tests nach dem Plan, bevor es Code gibt, prüft, dass die neuen Tests rot sind, und meldet das (z. B. „5 neue Tests, alle rot, wie erwartet“). Ändert nichts unter `src/`.
 3. `entwickler` (sonnet): schreibt Code, bis alle Tests grün sind und `ruff check` keinen Befund meldet. Meldet vermutlich falsche Tests, statt sie zu ändern. Ändert nichts unter `tests/`.
-4. `reviewer` (opus): prüft die Änderungen und stuft Befunde als `kritisch` / `sollte` / `Kleinigkeit` ein; bei mindestens einem `kritisch` folgt eine weitere Runde ab Schritt 3. Der Aufrufer speichert den Befund unter `docs/reviews/<aufgabe>.md`. Ändert keinen Code.
+4. `reviewer` (opus): prüft die Änderungen und stuft Befunde als `kritisch` / `sollte` / `Kleinigkeit` ein; bei mindestens einem `kritisch` folgt eine weitere Runde: Befunde in `tests/` behebt der `tester`, Befunde in `src/` der `entwickler`, danach prüft der `reviewer` erneut. Der Aufrufer speichert den Befund unter `docs/reviews/<aufgabe>.md`. Ändert keinen Code.
 5. `doku-schreiber` (haiku): zieht `README.md` und `CHANGELOG.md` nach. Ändert weder Code noch Tests.
 
 Nach jedem Schritt entscheidet der Nutzer, ob es weitergeht.
