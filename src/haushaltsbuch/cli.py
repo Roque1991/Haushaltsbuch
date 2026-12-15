@@ -10,12 +10,15 @@ from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
 from haushaltsbuch.models import Transaction
-from haushaltsbuch.reports import monthly_expense_report
+from haushaltsbuch.reports import filter_transactions, monthly_expense_report
 from haushaltsbuch.storage import JsonStorage, UnknownTransactionId, parse_csv_transactions
 
 EXIT_OK = 0
 EXIT_INVALID_INPUT = 1
 
+ID_COLUMN_WIDTH = 4
+DATE_COLUMN_WIDTH = 10
+COLUMN_GAP = "  "
 CATEGORY_COLUMN_WIDTH = 10
 AMOUNT_COLUMN_WIDTH = 12
 PERCENTAGE_COLUMN_WIDTH = 9
@@ -32,7 +35,11 @@ def _build_parser() -> argparse.ArgumentParser:
     new.add_argument("--description", default="")
     new.add_argument("--date", default=None, help="YYYY-MM-DD, default: today")
 
-    commands.add_parser("list", help="show all transactions")
+    list_parser = commands.add_parser(
+        "list", help="show transactions, optionally filtered by month and category"
+    )
+    list_parser.add_argument("--month", default=None, help="YYYY-MM")
+    list_parser.add_argument("--category", default=None)
 
     report = commands.add_parser("report", help="show the expenses of a month per category")
     report.add_argument("month", help="YYYY-MM")
@@ -120,9 +127,42 @@ def _delete_transaction(storage: JsonStorage, args: argparse.Namespace) -> int:
     return EXIT_OK
 
 
-def _list_transactions(storage: JsonStorage) -> int:
-    for t in storage.all():
-        print(f"{t.id:>4}  {t.date.isoformat()}  {t.amount:>10}  {t.category:<12}  {t.description}")
+def _format_list_line(
+    id_text: str, date_text: str, category: str, amount_text: str, description: str
+) -> str:
+    return (
+        f"{id_text:>{ID_COLUMN_WIDTH}}{COLUMN_GAP}"
+        f"{date_text:<{DATE_COLUMN_WIDTH}}{COLUMN_GAP}"
+        f"{category:<{CATEGORY_COLUMN_WIDTH}}"
+        f"{amount_text:>{AMOUNT_COLUMN_WIDTH}}{COLUMN_GAP}"
+        f"{description}"
+    ).rstrip()
+
+
+def _list_transactions(storage: JsonStorage, args: argparse.Namespace) -> int:
+    try:
+        year, month = _parse_month(args.month) if args.month is not None else (None, None)
+    except ValueError as error:
+        return _print_error(error)
+    all_transactions = storage.all()
+    try:
+        transactions = filter_transactions(all_transactions, year, month, args.category)
+    except ValueError as error:
+        return _print_error(error)
+    if not transactions:
+        print("No transactions found.")
+        return EXIT_OK
+    print(_format_list_line("ID", "Date", "Category", "Amount", "Description"))
+    for transaction in transactions:
+        print(
+            _format_list_line(
+                str(transaction.id),
+                transaction.date.isoformat(),
+                transaction.category,
+                format_amount(transaction.amount),
+                transaction.description,
+            )
+        )
     return EXIT_OK
 
 
@@ -213,7 +253,7 @@ def main(argv: list[str] | None = None) -> int:
         return _import_transactions(storage, args)
     if args.command == "report":
         return _show_monthly_report(storage, args)
-    return _list_transactions(storage)
+    return _list_transactions(storage, args)
 
 
 if __name__ == "__main__":

@@ -1,6 +1,6 @@
 # Aufgabe 05: Liste filtern
 
-**Status:** offen
+**Status:** erledigt
 
 ## User Story
 

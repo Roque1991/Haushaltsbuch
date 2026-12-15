@@ -12,6 +12,12 @@ class InvalidTransaction(ValueError):
     """Raised when a transaction contains invalid values."""
 
 
+def validate_category(category: str) -> None:
+    """Raise InvalidTransaction if the category is not one of CATEGORIES."""
+    if category not in CATEGORIES:
+        raise InvalidTransaction(f"unknown category {category!r}")
+
+
 @dataclass(frozen=True)
 class Transaction:
     """A single transaction. Positive amounts are income, negative amounts are expenses."""
@@ -31,8 +37,7 @@ class Transaction:
             raise InvalidTransaction(
                 f"Amount has more than {MAX_DECIMAL_PLACES} decimal places: {self.amount}"
             )
-        if self.category not in CATEGORIES:
-            raise InvalidTransaction(f"unknown category {self.category!r}")
+        validate_category(self.category)
         if self.id is not None and (
             not isinstance(self.id, int) or isinstance(self.id, bool) or self.id < 1
         ):

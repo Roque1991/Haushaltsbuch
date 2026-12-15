@@ -8,6 +8,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- Add the `--month` and `--category` filters to `list`, which can be combined.
+- Add a header line to the `list` output.
 - Add IDs to transactions; files without IDs get them when they are read.
 - Add the `edit` command, which changes the amount, category, description or date of a transaction by its ID.
 - Add the `delete` command, which removes a transaction by its ID.
@@ -20,6 +22,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 - Change `new` to print the ID of the saved transaction.
 - Change `list` to show the ID as first column.
+- Change `list` to format amounts like `report` (for example `-1.250,00 €`).
+- Add sorting of `list` by date, then by ID.
 - Change the error for an unknown category to `unknown category '<name>'`, for `new` and `import` alike.
 - Change saving to write a temporary file first and then replace the JSON file, so an interrupted save no longer corrupts it.
 

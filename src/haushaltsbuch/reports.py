@@ -6,7 +6,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 from decimal import ROUND_HALF_UP, Decimal
 
-from haushaltsbuch.models import Transaction
+from haushaltsbuch.models import Transaction, validate_category
 
 PERCENTAGE_PRECISION = Decimal("0.1")
 
@@ -32,6 +32,38 @@ class MonthlyReport:
 
 def _validate_month(year: int, month: int) -> None:
     datetime.date(year, month, 1)
+
+
+def filter_transactions(
+    transactions: Iterable[Transaction],
+    year: int | None = None,
+    month: int | None = None,
+    category: str | None = None,
+) -> list[Transaction]:
+    """Return the matching transactions sorted by date, then id."""
+    if (year is None) != (month is None):
+        raise ValueError("year and month must be given together")
+    if year is not None and month is not None:
+        _validate_month(year, month)
+    if category is not None:
+        validate_category(category)
+    return sorted(
+        (
+            transaction
+            for transaction in transactions
+            if _matches(transaction, year, month, category)
+        ),
+        key=lambda transaction: (transaction.date, transaction.id or 0),
+    )
+
+
+def _matches(
+    transaction: Transaction, year: int | None, month: int | None, category: str | None
+) -> bool:
+    in_month = year is None or (
+        transaction.date.year == year and transaction.date.month == month
+    )
+    return in_month and (category is None or transaction.category == category)
 
 
 def monthly_expense_report(
