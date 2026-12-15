@@ -8,6 +8,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- Add the yearly report `report <YYYY>`, which shows income, expenses and balance for each month and in total.
+- Add income, expenses and balance below the expense table of `report <YYYY-MM>`.
 - Add the `--month` and `--category` filters to `list`, which can be combined.
 - Add a header line to the `list` output.
 - Add IDs to transactions; files without IDs get them when they are read.
@@ -20,6 +22,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- Change `report <YYYY-MM>` to print `No transactions in <YYYY-MM>.` for a month without transactions, and `No expenses.` for a month with only income.
 - Change `new` to print the ID of the saved transaction.
 - Change `list` to show the ID as first column.
 - Change `list` to format amounts like `report` (for example `-1.250,00 €`).

@@ -1,6 +1,6 @@
 # Aufgabe 06: Saldo und Jahresbericht
 
-**Status:** offen
+**Status:** erledigt
 
 ## User Story
 

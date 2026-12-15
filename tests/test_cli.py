@@ -42,6 +42,32 @@ rent         -900,00 €   72,0 %
 groceries    -300,00 €   24,0 %
 transport     -50,00 €    4,0 %
 Total      -1.250,00 €  100,0 %
+
+Income      2.500,00 €
+Expenses   -1.250,00 €
+Balance     1.250,00 €
+"""
+
+YEARLY_BOOKINGS = [
+    ("2026-01-05", "2500.00", "salary"),
+    ("2026-01-06", "-900.00", "rent"),
+]
+
+EXAMPLE_YEARLY_REPORT = """Report 2026
+Month             Income      Expenses       Balance
+2026-01       2.500,00 €     -900,00 €    1.600,00 €
+2026-02           0,00 €        0,00 €        0,00 €
+2026-03       2.500,00 €   -1.250,00 €    1.250,00 €
+2026-04           0,00 €        0,00 €        0,00 €
+2026-05           0,00 €        0,00 €        0,00 €
+2026-06           0,00 €        0,00 €        0,00 €
+2026-07           0,00 €        0,00 €        0,00 €
+2026-08           0,00 €        0,00 €        0,00 €
+2026-09           0,00 €        0,00 €        0,00 €
+2026-10           0,00 €        0,00 €        0,00 €
+2026-11           0,00 €        0,00 €        0,00 €
+2026-12           0,00 €        0,00 €        0,00 €
+Total         5.000,00 €   -2.150,00 €    2.850,00 €
 """
 
 
@@ -86,32 +112,40 @@ def test_report_large_amount_is_aligned(tmp_path, capsys):
     capsys.readouterr()
 
     assert main(["--file", file, "report", "2026-03"]) == 0
-    lines = capsys.readouterr().out.splitlines()[1:]
-    assert len({len(line) for line in lines}) == 1
+    lines = capsys.readouterr().out.splitlines()
+    table_lines = lines[1 : lines.index("")]
+    assert len({len(line) for line in table_lines}) == 1
 
 
-def test_report_empty_month_prints_no_expenses(tmp_path, capsys):
+def test_report_empty_month_prints_no_transactions(tmp_path, capsys):
     file = str(tmp_path / "book.json")
     add_bookings(file, [("-10.00", "rent")], date="2026-04-10")
     capsys.readouterr()
 
     assert main(["--file", file, "report", "2026-03"]) == 0
-    assert capsys.readouterr().out == "No expenses in 2026-03.\n"
+    assert capsys.readouterr().out == "No transactions in 2026-03.\n"
 
 
-def test_report_month_with_only_income_prints_no_expenses(tmp_path, capsys):
+def test_report_month_with_only_income_prints_no_expenses_and_balance(tmp_path, capsys):
     file = str(tmp_path / "book.json")
     add_bookings(file, [("2500.00", "salary")])
     capsys.readouterr()
 
     assert main(["--file", file, "report", "2026-03"]) == 0
-    assert capsys.readouterr().out == "No expenses in 2026-03.\n"
+    assert capsys.readouterr().out == (
+        "Report 2026-03\n"
+        "No expenses.\n"
+        "\n"
+        "Income      2.500,00 €\n"
+        "Expenses        0,00 €\n"
+        "Balance     2.500,00 €\n"
+    )
 
 
-def test_report_missing_file_prints_no_expenses(tmp_path, capsys):
+def test_report_missing_file_prints_no_transactions(tmp_path, capsys):
     file = str(tmp_path / "missing.json")
     assert main(["--file", file, "report", "2026-03"]) == 0
-    assert capsys.readouterr().out == "No expenses in 2026-03.\n"
+    assert capsys.readouterr().out == "No transactions in 2026-03.\n"
 
 
 @pytest.mark.parametrize("text", ["2026-3", "2026-13", "03-2026", "march", "0000-05"])
@@ -605,3 +639,93 @@ def test_list_does_not_catch_corrupt_file_error(tmp_path, capsys):
     path = _prepare_book(tmp_path, capsys, [_stored(1), _stored(1)])
     with pytest.raises(ValueError):
         main(["--file", str(path), "list", "--category", "groceries"])
+
+
+def test_report_zero_balance_is_not_negative(tmp_path, capsys):
+    file = str(tmp_path / "book.json")
+    add_bookings(file, [("100.00", "salary"), ("-100.00", "rent")])
+    capsys.readouterr()
+
+    assert main(["--file", file, "report", "2026-03"]) == 0
+    output = capsys.readouterr().out
+    assert "Balance         0,00 €\n" in output
+    assert "-0,00" not in output
+
+
+def test_report_month_with_only_expenses_shows_zero_income(tmp_path, capsys):
+    file = str(tmp_path / "book.json")
+    add_bookings(file, [("-900.00", "rent")])
+    capsys.readouterr()
+
+    assert main(["--file", file, "report", "2026-03"]) == 0
+    assert "Income          0,00 €\n" in capsys.readouterr().out
+
+
+def _add_yearly_example(file, capsys):
+    for date, amount, category in YEARLY_BOOKINGS:
+        add_bookings(file, [(amount, category)], date=date)
+    add_bookings(file, EXAMPLE_BOOKINGS)
+    capsys.readouterr()
+
+
+def test_report_year_prints_example_output(tmp_path, capsys):
+    file = str(tmp_path / "book.json")
+    _add_yearly_example(file, capsys)
+
+    assert main(["--file", file, "report", "2026"]) == 0
+    assert capsys.readouterr().out == EXAMPLE_YEARLY_REPORT
+
+
+def test_report_year_without_transactions_prints_no_transactions(tmp_path, capsys):
+    file = str(tmp_path / "book.json")
+    add_bookings(file, [("-10.00", "rent")], date="2025-04-10")
+    capsys.readouterr()
+
+    assert main(["--file", file, "report", "2026"]) == 0
+    assert capsys.readouterr().out == "No transactions in 2026.\n"
+
+
+def test_report_year_missing_file_prints_no_transactions(tmp_path, capsys):
+    path = tmp_path / "missing.json"
+    assert main(["--file", str(path), "report", "2026"]) == 0
+    assert capsys.readouterr().out == "No transactions in 2026.\n"
+    assert not path.exists()
+
+
+def test_report_invalid_year_returns_exit_code_1(tmp_path, capsys):
+    file = str(tmp_path / "book.json")
+    assert main(["--file", file, "report", "0000"]) == 1
+    captured = capsys.readouterr()
+    assert captured.err == "Error: Invalid year '0000', expected YYYY\n"
+    assert captured.out == ""
+
+
+@pytest.mark.parametrize("text", ["202", "20265", "2026-"])
+def test_report_invalid_period_shows_month_message(tmp_path, capsys, text):
+    file = str(tmp_path / "book.json")
+    assert main(["--file", file, "report", text]) == 1
+    assert capsys.readouterr().err == f"Error: Invalid month '{text}', expected YYYY-MM\n"
+
+
+def test_report_year_large_amounts_are_aligned(tmp_path, capsys):
+    file = str(tmp_path / "book.json")
+    add_bookings(file, [("999999.99", "salary")], date="2026-01-10")
+    add_bookings(file, [("-999999.99", "rent")], date="2026-02-10")
+    capsys.readouterr()
+
+    assert main(["--file", file, "report", "2026"]) == 0
+    lines = capsys.readouterr().out.splitlines()[1:]
+    assert {len(line) for line in lines} == {52}
+
+
+def test_report_help_mentions_month_and_year(capsys):
+    with pytest.raises(SystemExit) as exit_info:
+        main(["report", "--help"])
+    assert exit_info.value.code == 0
+    assert "YYYY-MM or YYYY" in capsys.readouterr().out
+
+
+def test_report_year_does_not_catch_corrupt_file_error(tmp_path, capsys):
+    path = _prepare_book(tmp_path, capsys, [_stored(1), _stored(1)])
+    with pytest.raises(ValueError):
+        main(["--file", str(path), "report", "2026"])
