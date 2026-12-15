@@ -8,7 +8,7 @@ import pytest
 
 import haushaltsbuch
 from haushaltsbuch.models import Transaction
-from haushaltsbuch.reports import monthly_expense_report
+from haushaltsbuch.reports import filter_transactions, monthly_expense_report
 
 
 def make(day: str, amount: str, category: str) -> Transaction:
@@ -169,3 +169,87 @@ def test_reports_module_imports_only_models_and_stdlib():
     }
     assert disallowed == []
     assert not called & {"print", "open"}
+
+
+def make_with_id(id: int, day: str, category: str = "groceries") -> Transaction:
+    return Transaction(
+        datetime.date.fromisoformat(day), Decimal("-10.00"), category, id=id
+    )
+
+
+def filter_example():
+    return [
+        make_with_id(1, "2026-03-05"),
+        make_with_id(2, "2026-02-28"),
+        make_with_id(3, "2026-04-01"),
+        make_with_id(4, "2025-03-05"),
+        make_with_id(5, "2026-03-10", "rent"),
+    ]
+
+
+def ids(transactions):
+    return [transaction.id for transaction in transactions]
+
+
+def test_filter_without_filters_returns_all_transactions():
+    assert sorted(ids(filter_transactions(filter_example()))) == [1, 2, 3, 4, 5]
+
+
+def test_filter_by_month_excludes_other_months_and_years():
+    assert ids(filter_transactions(filter_example(), year=2026, month=3)) == [1, 5]
+
+
+def test_filter_by_category():
+    assert ids(filter_transactions(filter_example(), category="rent")) == [5]
+
+
+def test_filter_by_month_and_category_combined():
+    result = filter_transactions(filter_example(), year=2026, month=3, category="groceries")
+    assert ids(result) == [1]
+
+
+def test_filter_sorts_by_date_then_id():
+    transactions = [
+        make_with_id(7, "2026-03-05"),
+        make_with_id(1, "2026-04-01"),
+        make_with_id(3, "2026-03-05"),
+        make_with_id(2, "2026-02-01"),
+    ]
+    assert ids(filter_transactions(transactions)) == [2, 3, 7, 1]
+
+
+def test_filter_empty_list_returns_empty_list():
+    assert filter_transactions([]) == []
+
+
+def test_filter_does_not_modify_input_list():
+    transactions = [make_with_id(2, "2026-03-05"), make_with_id(1, "2026-01-01")]
+    snapshot = list(transactions)
+    filter_transactions(transactions, year=2026, month=3)
+    assert transactions == snapshot
+
+
+@pytest.mark.parametrize("month", [0, 13])
+def test_filter_invalid_month_raises_value_error(month):
+    with pytest.raises(ValueError):
+        filter_transactions(filter_example(), year=2026, month=month)
+
+
+def test_filter_invalid_year_raises_value_error():
+    with pytest.raises(ValueError):
+        filter_transactions(filter_example(), year=0, month=3)
+
+
+def test_filter_year_without_month_raises_value_error():
+    with pytest.raises(ValueError):
+        filter_transactions(filter_example(), year=2026)
+
+
+def test_filter_month_without_year_raises_value_error():
+    with pytest.raises(ValueError):
+        filter_transactions(filter_example(), month=3)
+
+
+def test_filter_unknown_category_raises_value_error():
+    with pytest.raises(ValueError):
+        filter_transactions(filter_example(), category="hobby")

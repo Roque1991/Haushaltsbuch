@@ -20,7 +20,7 @@ def test_new_transaction_appears_in_list(tmp_path, capsys):
 
     assert main(["--file", file, "list"]) == 0
     output = capsys.readouterr().out
-    assert "2026-12-01" in output and "-12.50" in output and "groceries" in output
+    assert "2026-12-01" in output and "-12,50 €" in output and "groceries" in output
 
 
 def test_new_with_unknown_category_returns_exit_code_1(tmp_path, capsys):
@@ -458,10 +458,150 @@ def test_edit_with_non_numeric_id_exits_with_code_2(tmp_path):
 def test_list_shows_id_as_first_column(tmp_path, capsys):
     path = _prepare_book(tmp_path, capsys, [_stored(1, date="2026-12-01")])
     assert main(["--file", str(path), "list"]) == 0
-    assert capsys.readouterr().out.startswith("   1  2026-12-01")
+    assert capsys.readouterr().out.splitlines()[1].startswith("   1  2026-12-01")
 
 
 def test_edit_does_not_catch_corrupt_file_error(tmp_path, capsys):
     path = _prepare_book(tmp_path, capsys, [_stored(1), _stored(1)])
     with pytest.raises(ValueError):
         main(["--file", str(path), "edit", "1", "--amount", "-1.00"])
+
+
+LIST_HEADER = "  ID  Date        Category        Amount  Description"
+
+
+def _list_example_book(tmp_path, capsys):
+    def stored(id, date, amount, category, description):
+        return _stored(id, date, amount, category, description)
+
+    return _prepare_book(
+        tmp_path,
+        capsys,
+        [
+            stored(1, "2026-03-01", "-900.00", "rent", "March rent"),
+            stored(2, "2026-03-03", "-45.90", "groceries", "Market, weekly shopping"),
+            stored(3, "2026-03-31", "2500.00", "salary", ""),
+            stored(4, "2026-04-01", "-900.00", "rent", "April rent"),
+            stored(5, "2026-02-28", "-12.50", "groceries", "Bakery"),
+        ],
+    )
+
+
+def test_list_prints_example_output(tmp_path, capsys):
+    path = _list_example_book(tmp_path, capsys)
+    assert main(["--file", str(path), "list"]) == 0
+    assert capsys.readouterr().out == (
+        f"{LIST_HEADER}\n"
+        "   5  2026-02-28  groceries     -12,50 €  Bakery\n"
+        "   1  2026-03-01  rent         -900,00 €  March rent\n"
+        "   2  2026-03-03  groceries     -45,90 €  Market, weekly shopping\n"
+        "   3  2026-03-31  salary      2.500,00 €\n"
+        "   4  2026-04-01  rent         -900,00 €  April rent\n"
+    )
+
+
+def test_list_filtered_by_month_and_category_prints_example_output(tmp_path, capsys):
+    path = _list_example_book(tmp_path, capsys)
+    argv = ["--file", str(path), "list", "--month", "2026-03", "--category", "groceries"]
+    assert main(argv) == 0
+    assert capsys.readouterr().out == (
+        f"{LIST_HEADER}\n"
+        "   2  2026-03-03  groceries     -45,90 €  Market, weekly shopping\n"
+    )
+
+
+def test_list_unknown_match_prints_no_transactions_found(tmp_path, capsys):
+    path = _list_example_book(tmp_path, capsys)
+    assert main(["--file", str(path), "list", "--category", "leisure"]) == 0
+    assert capsys.readouterr().out == "No transactions found.\n"
+
+
+def test_list_month_excludes_same_month_of_other_year(tmp_path, capsys):
+    path = _prepare_book(
+        tmp_path,
+        capsys,
+        [_stored(1, date="2025-03-05", description="old"), _stored(2, description="current")],
+    )
+    assert main(["--file", str(path), "list", "--month", "2026-03"]) == 0
+    output = capsys.readouterr().out
+    assert "current" in output
+    assert "2025-03-05" not in output
+
+
+def test_list_large_amount_is_aligned(tmp_path, capsys):
+    path = _prepare_book(
+        tmp_path,
+        capsys,
+        [
+            _stored(1, amount="-10000.00", description="Big"),
+            _stored(2, amount="-1.00", description="Small"),
+        ],
+    )
+    assert main(["--file", str(path), "list"]) == 0
+    lines = capsys.readouterr().out.splitlines()
+    starts = {
+        lines[0].index("Description"),
+        lines[1].index("Big"),
+        lines[2].index("Small"),
+    }
+    assert len(starts) == 1
+
+
+def test_list_has_no_trailing_whitespace(tmp_path, capsys):
+    path = _prepare_book(
+        tmp_path, capsys, [_stored(1, description=""), _stored(2, description="shopping")]
+    )
+    assert main(["--file", str(path), "list"]) == 0
+    lines = capsys.readouterr().out.splitlines()
+    assert len(lines) == 3
+    assert all(line == line.rstrip() for line in lines)
+
+
+def test_list_shows_full_long_description(tmp_path, capsys):
+    description = "x" * 80
+    path = _prepare_book(tmp_path, capsys, [_stored(1, description=description)])
+    assert main(["--file", str(path), "list"]) == 0
+    assert capsys.readouterr().out.splitlines()[1].endswith(description)
+
+
+def test_list_missing_file_prints_no_transactions_found(tmp_path, capsys):
+    path = tmp_path / "book.json"
+    assert main(["--file", str(path), "list"]) == 0
+    assert capsys.readouterr().out == "No transactions found.\n"
+    assert not path.exists()
+
+
+def test_list_empty_book_prints_no_transactions_found(tmp_path, capsys):
+    path = _prepare_book(tmp_path, capsys, [])
+    assert main(["--file", str(path), "list"]) == 0
+    assert capsys.readouterr().out == "No transactions found.\n"
+
+
+@pytest.mark.parametrize("month", ["2026-3", "2026-13", "march", "0000-01"])
+def test_list_invalid_month_returns_exit_code_1(tmp_path, capsys, month):
+    path = _list_example_book(tmp_path, capsys)
+    assert main(["--file", str(path), "list", "--month", month]) == 1
+    captured = capsys.readouterr()
+    assert captured.err == f"Error: Invalid month '{month}', expected YYYY-MM\n"
+    assert captured.out == ""
+
+
+def test_list_unknown_category_returns_exit_code_1(tmp_path, capsys):
+    path = _list_example_book(tmp_path, capsys)
+    assert main(["--file", str(path), "list", "--category", "hobby"]) == 1
+    captured = capsys.readouterr()
+    assert captured.err == "Error: unknown category 'hobby'\n"
+    assert captured.out == ""
+
+
+@pytest.mark.parametrize("option", ["--month", "--category"])
+def test_list_option_without_value_exits_with_code_2(tmp_path, option):
+    with pytest.raises(SystemExit) as exit_info:
+        main(["--file", str(tmp_path / "book.json"), "list", option])
+    assert exit_info.value.code == 2
+
+
+def test_list_does_not_catch_corrupt_file_error(tmp_path, capsys):
+    path = _prepare_book(tmp_path, capsys, [_stored(1), _stored(1)])
+    with pytest.raises(ValueError):
+        main(["--file", str(path), "list", "--category", "groceries"])

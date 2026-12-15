@@ -4,7 +4,7 @@ from decimal import Decimal
 
 import pytest
 
-from haushaltsbuch.models import InvalidTransaction, Transaction
+from haushaltsbuch.models import InvalidTransaction, Transaction, validate_category
 
 
 def test_valid_transaction_is_immutable():
@@ -56,3 +56,9 @@ def test_invalid_id_raises_invalid_transaction(invalid_id):
 def test_replace_keeps_id():
     changed = dataclasses.replace(_transaction(id=6), amount=Decimal("-7.00"))
     assert changed.id == 6
+
+
+def test_validate_category_rejects_unknown_category_with_message():
+    with pytest.raises(InvalidTransaction) as error:
+        validate_category("hobby")
+    assert str(error.value) == "unknown category 'hobby'"

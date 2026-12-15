@@ -39,12 +39,36 @@ Transaction 2 saved.
 
 ### list
 
-Shows all transactions in the JSON file, with the ID as first column.
+Shows the transactions in the JSON file, sorted by date and then by ID, with the ID as first column. Options: `--month YYYY-MM` shows only one month, `--category <name>` shows only one category. Both options can be combined. Without a match, the output is `No transactions found.`
 
 ```
 $ PYTHONPATH=src .venv/bin/python -m haushaltsbuch.cli list
-   1  2026-03-01     -900.00  rent          March rent
-   2  2026-03-05      -12.50  groceries     shopping
+  ID  Date        Category        Amount  Description
+   1  2026-03-01  rent         -900,00 €  March rent
+   2  2026-03-05  groceries     -12,50 €  shopping
+```
+
+```
+$ PYTHONPATH=src .venv/bin/python -m haushaltsbuch.cli list --month 2026-03 --category groceries
+  ID  Date        Category        Amount  Description
+   2  2026-03-05  groceries     -12,50 €  shopping
+```
+
+```
+$ PYTHONPATH=src .venv/bin/python -m haushaltsbuch.cli list --category leisure
+No transactions found.
+```
+
+An invalid month or an unknown category gives exit code 1:
+
+```
+$ PYTHONPATH=src .venv/bin/python -m haushaltsbuch.cli list --month 2026-13
+Error: Invalid month '2026-13', expected YYYY-MM
+```
+
+```
+$ PYTHONPATH=src .venv/bin/python -m haushaltsbuch.cli list --category hobby
+Error: unknown category 'hobby'
 ```
 
 ### edit
