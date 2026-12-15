@@ -219,6 +219,52 @@ Error: Invalid header, expected date,amount,category,description
 
 Both exit with code 1 and nothing is imported. A file with only the header imports 0 transactions and exits with code 0.
 
+### export
+
+Writes the transactions to a CSV file in the format that `import` reads (header `date,amount,category,description`, UTF-8, `\n` line endings). Transactions are sorted by date and then by ID. The ID is not exported, so a re-import creates new IDs. `--month YYYY-MM` exports only one month. Without transactions, the file contains only the header. `--force` overwrites an existing file.
+
+```
+$ PYTHONPATH=src .venv/bin/python -m haushaltsbuch.cli export march.csv --month 2026-03
+Exported 3 transactions to 'march.csv'.
+```
+
+Content of `march.csv`:
+
+```
+date,amount,category,description
+2026-03-01,-900.00,rent,March rent
+2026-03-03,-45.90,groceries,"Market, weekly shopping"
+2026-03-31,2500.00,salary,
+```
+
+An existing file is not overwritten without `--force`, and the file stays unchanged:
+
+```
+$ PYTHONPATH=src .venv/bin/python -m haushaltsbuch.cli export march.csv
+Error: File 'march.csv' already exists, use --force to overwrite
+```
+
+A file that cannot be written (missing directory, a directory path, no permission) gives exit code 1 and no partial file:
+
+```
+$ PYTHONPATH=src .venv/bin/python -m haushaltsbuch.cli export missing-dir/march.csv
+Error: Cannot write file 'missing-dir/march.csv'
+```
+
+The file given to `--file` (the JSON file) cannot be the export target, not even with `--force`:
+
+```
+$ PYTHONPATH=src .venv/bin/python -m haushaltsbuch.cli export haushaltsbuch.json --force
+Error: Cannot export to the transaction file itself
+```
+
+An invalid month gives exit code 1, as with `list`:
+
+```
+$ PYTHONPATH=src .venv/bin/python -m haushaltsbuch.cli export march.csv --month 2026-13
+Error: Invalid month '2026-13', expected YYYY-MM
+```
+
 ### serve
 
 Starts a web server that shows the transactions and reports in a browser and lets you add, edit, delete and import transactions there. The server listens only on `127.0.0.1` and has no login; it is meant for the local user only. `--port` defaults to `8000` and must be between 1 and 65535. Each page request reads the JSON file again, so changes made with other commands appear after a reload. Stop the server with Ctrl+C.

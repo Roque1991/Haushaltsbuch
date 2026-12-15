@@ -13,7 +13,7 @@ models  →  storage  →  reports  →  formatting  →  cli | web
 | Modul           | Aufgabe                                                                 | darf importieren                 |
 |-----------------|-------------------------------------------------------------------------|----------------------------------|
 | `models.py`     | Fachliche Datentypen (`Transaction`), Validierung, `InvalidTransaction` | nur Standardbibliothek           |
-| `storage.py`    | Buchungen lesen und atomar schreiben (`JsonStorage`, `write_text_atomically`), IDs vergeben, Buchungen ändern und löschen (`UnknownTransactionId`), Buchungen aus CSV-Text einlesen (`parse_csv_transactions`) | `models`                         |
+| `storage.py`    | Buchungen lesen und atomar schreiben (`JsonStorage`, `write_text_atomically`), IDs vergeben, Buchungen ändern und löschen (`UnknownTransactionId`), Buchungen aus CSV-Text einlesen (`parse_csv_transactions`) und in CSV-Text umwandeln (`format_csv_transactions`) | `models`                         |
 | `reports.py`    | Auswertungen über Buchungen, z. B. Summen je Kategorie oder Monat       | `models`, bei Bedarf `storage`   |
 | `formatting.py` | Beträge und Prozente formatieren (`format_amount`, `format_percentage`), Monats- und Jahresangaben lesen (`parse_month`, `is_year`, `parse_year`), Eingabetexte in eine `Transaction` umwandeln (`parse_transaction`), gemeinsame Meldungen von `cli` und `web` (`format_transaction_action`, `format_import_summary`, `format_csv_line_error`, `format_cannot_read_file`) | `models`, Standardbibliothek     |
 | `cli.py`        | Kommandozeile: Argumente parsen, Ausgabe formatieren, Exit-Code setzen, Webserver starten (`serve`) | alle Schichten                   |

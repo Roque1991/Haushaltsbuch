@@ -8,6 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- Add the `export` command, which writes transactions to a CSV file that `import` reads (option `--month`, and `--force` to overwrite an existing file).
 - Add the web form `/transactions/new` to record a transaction in the browser.
 - Add the web form `/transactions/<id>/edit` to change a transaction in the browser.
 - Add the web page `/transactions/<id>/delete`, which deletes a transaction only after a second confirmation click.

@@ -811,3 +811,178 @@ def test_edit_invalid_amount_prints_invalid_amount_message(tmp_path, capsys):
     assert main(["--file", str(path), "edit", "1", "--amount", "abc"]) == 1
     assert capsys.readouterr().err == "Error: Invalid amount 'abc'\n"
     assert path.read_bytes() == before
+
+
+EXPORT_EXAMPLE_CSV = (
+    "date,amount,category,description\n"
+    "2026-03-01,-900.00,rent,March rent\n"
+    '2026-03-03,-45.90,groceries,"Market, weekly shopping"\n'
+    "2026-03-31,2500.00,salary,\n"
+)
+
+
+def _export_example(tmp_path, capsys, *extra):
+    book = _list_example_book(tmp_path, capsys)
+    target = tmp_path / "march.csv"
+    code = main(["--file", str(book), "export", str(target), "--month", "2026-03", *extra])
+    return code, target
+
+
+def test_export_example_prints_summary(tmp_path, capsys):
+    code, target = _export_example(tmp_path, capsys)
+    assert code == 0
+    assert capsys.readouterr().out == f"Exported 3 transactions to '{target}'.\n"
+
+
+def test_export_example_writes_expected_bytes(tmp_path, capsys):
+    _, target = _export_example(tmp_path, capsys)
+    assert target.read_bytes() == EXPORT_EXAMPLE_CSV.encode("utf-8")
+
+
+def test_export_without_month_writes_all_sorted_by_date_then_id(tmp_path, capsys):
+    path = _list_example_book(tmp_path, capsys)
+    target = tmp_path / "all.csv"
+    assert main(["--file", str(path), "export", str(target)]) == 0
+    assert target.read_text(encoding="utf-8") == (
+        "date,amount,category,description\n"
+        "2026-02-28,-12.50,groceries,Bakery\n"
+        + EXPORT_EXAMPLE_CSV.split("\n", 1)[1]
+        + "2026-04-01,-900.00,rent,April rent\n"
+    )
+
+    path = _prepare_book(
+        tmp_path,
+        capsys,
+        [
+            _stored(9, date="2026-05-01", description="second"),
+            _stored(2, date="2026-05-01", description="first"),
+        ],
+    )
+    target = tmp_path / "same_day.csv"
+    assert main(["--file", str(path), "export", str(target)]) == 0
+    assert target.read_text(encoding="utf-8") == (
+        "date,amount,category,description\n"
+        "2026-05-01,-12.50,groceries,first\n"
+        "2026-05-01,-12.50,groceries,second\n"
+    )
+
+
+def test_export_single_transaction_uses_singular(tmp_path, capsys):
+    path = _prepare_book(tmp_path, capsys, [_stored(1)])
+    target = tmp_path / "one.csv"
+    assert main(["--file", str(path), "export", str(target)]) == 0
+    assert capsys.readouterr().out == f"Exported 1 transaction to '{target}'.\n"
+
+
+@pytest.mark.parametrize("month_args", [[], ["--month", "2030-01"]], ids=["no-file", "no-match"])
+def test_export_without_matches_writes_only_header(tmp_path, capsys, month_args):
+    book = tmp_path / "book.json"
+    if month_args:
+        _prepare_book(tmp_path, capsys, [_stored(1)])
+    target = tmp_path / "empty.csv"
+    assert main(["--file", str(book), "export", str(target), *month_args]) == 0
+    assert capsys.readouterr().out == f"Exported 0 transactions to '{target}'.\n"
+    assert target.read_text(encoding="utf-8") == "date,amount,category,description\n"
+
+
+@pytest.mark.parametrize("month", ["2026-13", "0000-01", "2026-3"])
+def test_export_invalid_month_returns_exit_code_1(tmp_path, capsys, month):
+    path = _list_example_book(tmp_path, capsys)
+    target = tmp_path / "out.csv"
+    assert main(["--file", str(path), "export", str(target), "--month", month]) == 1
+    captured = capsys.readouterr()
+    assert captured.err == f"Error: Invalid month '{month}', expected YYYY-MM\n"
+    assert captured.out == ""
+    assert not target.exists()
+
+
+def test_export_existing_file_returns_exit_code_1_and_keeps_file(tmp_path, capsys):
+    path = _list_example_book(tmp_path, capsys)
+    target = tmp_path / "out.csv"
+    target.write_text("keep me", encoding="utf-8")
+    assert main(["--file", str(path), "export", str(target)]) == 1
+    captured = capsys.readouterr()
+    assert captured.err == f"Error: File '{target}' already exists, use --force to overwrite\n"
+    assert captured.out == ""
+    assert target.read_text(encoding="utf-8") == "keep me"
+
+
+def test_export_existing_file_with_force_overwrites(tmp_path, capsys):
+    path = _list_example_book(tmp_path, capsys)
+    target = tmp_path / "out.csv"
+    target.write_text("old", encoding="utf-8")
+    assert main(["--file", str(path), "export", str(target), "--month", "2026-03", "--force"]) == 0
+    assert target.read_text(encoding="utf-8") == EXPORT_EXAMPLE_CSV
+
+
+@pytest.mark.parametrize("kind", ["missing-directory", "is-directory"])
+def test_export_unwritable_target_reports_cannot_write(tmp_path, capsys, kind):
+    path = _list_example_book(tmp_path, capsys)
+    if kind == "missing-directory":
+        target = tmp_path / "missing" / "out.csv"
+    else:
+        target = tmp_path / "folder"
+        target.mkdir()
+    assert main(["--file", str(path), "export", str(target)]) == 1
+    captured = capsys.readouterr()
+    assert captured.err == f"Error: Cannot write file '{target}'\n"
+    assert captured.out == ""
+
+
+def test_export_failed_replace_leaves_no_temporary_file(tmp_path, capsys, monkeypatch):
+    path = _list_example_book(tmp_path, capsys)
+    target = tmp_path / "out.csv"
+
+    def failing_replace(source, destination):
+        raise PermissionError("denied")
+
+    monkeypatch.setattr(os, "replace", failing_replace)
+    assert main(["--file", str(path), "export", str(target)]) == 1
+    assert "Cannot write" in capsys.readouterr().err
+    assert not target.exists()
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["book.json"]
+
+
+@pytest.mark.parametrize("force_args", [[], ["--force"]], ids=["without-force", "with-force"])
+def test_export_to_transaction_file_is_rejected(tmp_path, capsys, force_args):
+    path = _list_example_book(tmp_path, capsys)
+    (tmp_path / "sub").mkdir()
+    original = path.read_bytes()
+    indirect = tmp_path / "sub" / ".." / "book.json"
+    assert main(["--file", str(path), "export", str(indirect), *force_args]) == 1
+    captured = capsys.readouterr()
+    assert captured.err == "Error: Cannot export to the transaction file itself\n"
+    assert captured.out == ""
+    assert path.read_bytes() == original
+
+
+def test_export_roundtrip_via_import_recreates_transactions(tmp_path, capsys):
+    descriptions = ["Miete, März", 'say "hi"', "two\nlines", "Bäckerei Müller", ""]
+    records = [
+        _stored(i, date=f"2026-03-0{i}", description=text)
+        for i, text in enumerate(descriptions, start=1)
+    ]
+    source = _prepare_book(tmp_path, capsys, records)
+    exported = tmp_path / "out.csv"
+    copy = tmp_path / "copy.json"
+    assert main(["--file", str(source), "export", str(exported)]) == 0
+    assert main(["--file", str(copy), "import", str(exported)]) == 0
+
+    def fields(path):
+        return [
+            (t.date, t.amount, t.category, t.description) for t in JsonStorage(path).all()
+        ]
+
+    assert fields(copy) == fields(source)
+
+
+def test_export_without_file_argument_exits_with_code_2(tmp_path):
+    with pytest.raises(SystemExit) as exit_info:
+        main(["--file", str(tmp_path / "book.json"), "export"])
+    assert exit_info.value.code == 2
+
+
+def test_export_does_not_catch_corrupt_file_error(tmp_path, capsys):
+    path = _prepare_book(tmp_path, capsys, [_stored(1), _stored(1)])
+    with pytest.raises(ValueError):
+        main(["--file", str(path), "export", str(tmp_path / "out.csv")])

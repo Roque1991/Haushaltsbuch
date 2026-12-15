@@ -568,3 +568,56 @@ def test_delete_on_missing_file_raises_and_creates_no_file(tmp_path):
 
 def test_unknown_transaction_id_is_lookup_error():
     assert issubclass(storage.UnknownTransactionId, LookupError)
+
+
+def test_format_csv_transactions_empty_list_returns_only_header():
+    assert storage.format_csv_transactions([]) == "date,amount,category,description\n"
+
+
+@pytest.mark.parametrize("amount, expected", [("12.5", "12.50"), ("2500", "2500.00")])
+def test_format_csv_transactions_writes_amount_with_two_decimals(amount, expected):
+    text = storage.format_csv_transactions([_transaction(1, amount, "salary")])
+    assert text == HEADER + f"2026-03-01,{expected},salary,\n"
+
+
+def test_format_csv_transactions_writes_line_without_id():
+    transaction = dataclasses.replace(_transaction(1, "-900.00", "rent", "March rent"), id=7)
+    assert storage.format_csv_transactions([transaction]) == (
+        HEADER + "2026-03-01,-900.00,rent,March rent\n"
+    )
+
+
+@pytest.mark.parametrize(
+    "description, expected_field",
+    [
+        ("Market, weekly", '"Market, weekly"'),
+        ('The "best" shop', '"The ""best"" shop"'),
+        ("line one\nline two", '"line one\nline two"'),
+    ],
+    ids=["comma", "quote", "newline"],
+)
+def test_format_csv_transactions_quotes_special_description(description, expected_field):
+    text = storage.format_csv_transactions([_transaction(1, "-5.00", "groceries", description)])
+    assert text == HEADER + f"2026-03-01,-5.00,groceries,{expected_field}\n"
+
+
+def test_format_csv_transactions_writes_empty_description_as_empty_field():
+    text = storage.format_csv_transactions([_transaction(31, "2500.00", "salary")])
+    assert text.endswith("salary,\n")
+
+
+def test_format_csv_transactions_uses_lf_line_endings():
+    transactions = [_transaction(1, "-5.00"), _transaction(2, "-6.00", description="a\nb")]
+    assert "\r" not in storage.format_csv_transactions(transactions)
+
+
+def test_csv_roundtrip_returns_same_transactions_without_id():
+    transactions = [
+        dataclasses.replace(_transaction(1, "-900.00", "rent", "Miete, März"), id=1),
+        dataclasses.replace(_transaction(2, "-5.50", "groceries", 'say "hi"'), id=2),
+        dataclasses.replace(_transaction(3, "12.50", "salary", "two\nlines ä ö ü"), id=3),
+        dataclasses.replace(_transaction(4, "2500", "salary"), id=4),
+    ]
+    result = storage.parse_csv_transactions(storage.format_csv_transactions(transactions))
+    assert result.errors == []
+    assert result.transactions == [dataclasses.replace(t, id=None) for t in transactions]
