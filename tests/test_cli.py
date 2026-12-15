@@ -76,27 +76,6 @@ def add_bookings(file, bookings, date="2026-03-10"):
         assert main(["--file", file, "new", amount, category, "--date", date]) == 0
 
 
-@pytest.mark.parametrize(
-    ("amount", "expected"),
-    [
-        ("-1234567.89", "-1.234.567,89 €"),
-        ("1500.00", "1.500,00 €"),
-        ("-0.05", "-0,05 €"),
-    ],
-)
-def test_format_amount_edge_cases(amount, expected):
-    assert cli.format_amount(Decimal(amount)) == expected
-
-
-def test_format_amount_uses_german_separators_and_euro_sign():
-    assert cli.format_amount(Decimal("-1250.00")) == "-1.250,00 €"
-    assert cli.format_amount(Decimal("12.5")) == "12,50 €"
-
-
-def test_format_percentage_uses_comma_and_space():
-    assert cli.format_percentage(Decimal("72.0")) == "72,0 %"
-
-
 def test_report_prints_example_output(tmp_path, capsys):
     file = str(tmp_path / "book.json")
     add_bookings(file, EXAMPLE_BOOKINGS)
@@ -729,3 +708,100 @@ def test_report_year_does_not_catch_corrupt_file_error(tmp_path, capsys):
     path = _prepare_book(tmp_path, capsys, [_stored(1), _stored(1)])
     with pytest.raises(ValueError):
         main(["--file", str(path), "report", "2026"])
+
+
+def test_cli_uses_format_amount_from_formatting():
+    from haushaltsbuch import formatting
+
+    assert cli.format_amount is formatting.format_amount
+
+
+class FakeServer:
+    def __init__(self, host, port, app):
+        self.host = host
+        self.port = port
+        self.app = app
+        self.closed = False
+
+    def serve_forever(self):
+        raise KeyboardInterrupt
+
+    def server_close(self):
+        self.closed = True
+
+
+@pytest.fixture
+def servers(monkeypatch):
+    created = []
+
+    def fake_make_server(host, port, app):
+        server = FakeServer(host, port, app)
+        created.append(server)
+        return server
+
+    monkeypatch.setattr(cli, "make_server", fake_make_server)
+    return created
+
+
+def test_serve_binds_to_localhost_with_given_port(tmp_path, servers):
+    file = str(tmp_path / "book.json")
+    main(["--file", file, "serve", "--port", "8123"])
+    assert [(server.host, server.port) for server in servers] == [("127.0.0.1", 8123)]
+
+
+def test_serve_uses_default_port_8000(tmp_path, servers):
+    main(["--file", str(tmp_path / "book.json"), "serve"])
+    assert [server.port for server in servers] == [8000]
+
+
+def test_serve_passes_wsgi_app_to_server(tmp_path, servers):
+    main(["--file", str(tmp_path / "book.json"), "serve"])
+    assert callable(servers[0].app)
+
+
+def test_serve_has_no_host_option(tmp_path, servers):
+    with pytest.raises(SystemExit) as exit_info:
+        main(["--file", str(tmp_path / "book.json"), "serve", "--host", "0.0.0.0"])
+    assert exit_info.value.code == 2
+
+
+def test_serve_prints_start_and_stop_messages(tmp_path, servers, capsys):
+    main(["--file", str(tmp_path / "book.json"), "serve", "--port", "8123"])
+    assert capsys.readouterr().out == (
+        "Serving on http://127.0.0.1:8123/ (press Ctrl+C to stop)\nServer stopped.\n"
+    )
+
+
+def test_serve_returns_exit_code_0_after_ctrl_c(tmp_path, servers):
+    assert main(["--file", str(tmp_path / "book.json"), "serve"]) == 0
+
+
+def test_serve_closes_server_after_ctrl_c(tmp_path, servers):
+    main(["--file", str(tmp_path / "book.json"), "serve"])
+    assert servers[0].closed is True
+
+
+def test_serve_port_in_use_returns_exit_code_1(tmp_path, monkeypatch, capsys):
+    def failing_make_server(host, port, app):
+        raise OSError("Address already in use")
+
+    monkeypatch.setattr(cli, "make_server", failing_make_server)
+    assert main(["--file", str(tmp_path / "book.json"), "serve", "--port", "8123"]) == 1
+    captured = capsys.readouterr()
+    assert captured.err == "Error: Cannot start server on port 8123\n"
+    assert captured.out == ""
+
+
+@pytest.mark.parametrize("port", ["0", "65536"])
+def test_serve_invalid_port_returns_exit_code_1(tmp_path, servers, capsys, port):
+    assert main(["--file", str(tmp_path / "book.json"), "serve", "--port", port]) == 1
+    captured = capsys.readouterr()
+    assert captured.err == f"Error: Invalid port '{port}', expected 1-65535\n"
+    assert captured.out == ""
+    assert servers == []
+
+
+def test_serve_non_numeric_port_exits_with_code_2(tmp_path, servers):
+    with pytest.raises(SystemExit) as exit_info:
+        main(["--file", str(tmp_path / "book.json"), "serve", "--port", "abc"])
+    assert exit_info.value.code == 2

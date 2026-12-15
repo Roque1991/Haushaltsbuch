@@ -4,25 +4,31 @@ Dieses Dokument legt die Regeln fest, an die sich jede Änderung am Haushaltsbuc
 
 ## Schichten und Importrichtung
 
-Der Code liegt im Paket `src/haushaltsbuch/` und ist in vier Schichten geteilt:
+Der Code liegt im Paket `src/haushaltsbuch/` und ist in fünf Schichten geteilt; die oberste Schicht besteht aus zwei gleichrangigen Oberflächen:
 
 ```
-models  →  storage  →  reports  →  cli
+models  →  storage  →  reports  →  formatting  →  cli | web
 ```
 
-| Modul         | Aufgabe                                                                 | darf importieren                 |
-|---------------|-------------------------------------------------------------------------|----------------------------------|
-| `models.py`   | Fachliche Datentypen (`Transaction`), Validierung, `InvalidTransaction` | nur Standardbibliothek           |
-| `storage.py`  | Buchungen lesen und atomar schreiben (`JsonStorage`, `write_text_atomically`), IDs vergeben, Buchungen ändern und löschen (`UnknownTransactionId`), Buchungen aus CSV-Text einlesen (`parse_csv_transactions`) | `models`                         |
-| `reports.py`  | Auswertungen über Buchungen, z. B. Summen je Kategorie oder Monat       | `models`, bei Bedarf `storage`   |
-| `cli.py`      | Kommandozeile: Argumente parsen, Ausgabe formatieren, Exit-Code setzen  | alle Schichten                   |
+| Modul           | Aufgabe                                                                 | darf importieren                 |
+|-----------------|-------------------------------------------------------------------------|----------------------------------|
+| `models.py`     | Fachliche Datentypen (`Transaction`), Validierung, `InvalidTransaction` | nur Standardbibliothek           |
+| `storage.py`    | Buchungen lesen und atomar schreiben (`JsonStorage`, `write_text_atomically`), IDs vergeben, Buchungen ändern und löschen (`UnknownTransactionId`), Buchungen aus CSV-Text einlesen (`parse_csv_transactions`) | `models`                         |
+| `reports.py`    | Auswertungen über Buchungen, z. B. Summen je Kategorie oder Monat       | `models`, bei Bedarf `storage`   |
+| `formatting.py` | Beträge und Prozente formatieren (`format_amount`, `format_percentage`), Monats- und Jahresangaben lesen (`parse_month`, `is_year`, `parse_year`) | `models`, Standardbibliothek     |
+| `cli.py`        | Kommandozeile: Argumente parsen, Ausgabe formatieren, Exit-Code setzen, Webserver starten (`serve`) | alle Schichten                   |
+| `web.py`        | WSGI-App (`create_app`): Anfragen auswerten, HTML erzeugen, HTTP-Status setzen | `models`, `storage`, `reports`, `formatting` |
 
 Regeln:
 
-- Imports zeigen nur nach links, also von einer höheren Schicht zu einer tieferen. `models` kennt keine andere Schicht, `cli` darf alle kennen.
-- Keine Schicht importiert `cli`. Ein- und Ausgabe (`print`, `sys.exit`, `argparse`) gibt es nur in `cli.py`.
+- Imports zeigen nur nach links, also von einer höheren Schicht zu einer tieferen. `models` kennt keine andere Schicht.
+- `cli` und `web` sind gleichrangig. `web` importiert nie `cli`. `cli` importiert `web` nur, um den Server zu starten. Kein anderes Modul importiert `cli` oder `web`.
+- Ein- und Ausgabe auf der Kommandozeile (`print`, `sys.exit`, `argparse`) gibt es nur in `cli.py`. HTTP-Ein- und -Ausgabe gibt es nur in `web.py`; `web.py` schreibt nichts auf `stdout`.
+- Formatierung von Beträgen und Prozenten und das Lesen von Monats- und Jahresangaben stehen nur in `formatting.py` und werden von `cli` und `web` gemeinsam genutzt.
 - `reports` rechnet nur. Am besten bekommt es eine Liste von `Transaction`-Objekten übergeben, statt selbst auf eine Datei zuzugreifen. So lässt es sich ohne Dateisystem testen.
 - Zirkuläre Imports sind damit ausgeschlossen. Wer einen Import „nach rechts“ braucht, hat Code in der falschen Schicht.
+
+Begründung für `formatting` und `web`: Eine zweite Oberfläche (Browser) soll dieselbe Fachlogik und dieselbe Formatierung nutzen wie die Kommandozeile. Ohne eigenes Modul müsste `web` entweder `cli` importieren (Import zwischen gleichrangigen Oberflächen) oder `format_amount` ein zweites Mal enthalten (doppelte Formatierung). Beides wird so vermieden.
 
 ## Geldbeträge: `Decimal`, nie `float`
 
@@ -41,11 +47,11 @@ Vorzeichen: Positive Beträge sind Einnahmen, negative Ausgaben. Ein Betrag von 
 - Ungültige fachliche Daten werfen `InvalidTransaction` (definiert in `models.py`, abgeleitet von `ValueError`). Die Prüfung steht in `Transaction.__post_init__`, sodass es keine ungültige `Transaction` geben kann.
 - Tiefere Schichten fangen Fehler nicht ab und geben nichts aus. Sie werfen Exceptions und überlassen die Reaktion dem Aufrufer.
 - Ausnahme Aufräumen: Eine tiefere Schicht darf eine Exception (auch `BaseException` wie `KeyboardInterrupt`) kurz abfangen, um eigene Zwischenstände zu beseitigen (z. B. eine temporäre Datei löschen), muss sie danach aber mit `raise` unverändert weiterwerfen.
-- Nur `cli.py` fängt Fehler ab, die auf Benutzereingaben zurückgehen, also `InvalidTransaction`, ein ungültiges Datum, einen nicht lesbaren Betrag oder eine unbekannte Buchungs-ID (`UnknownTransactionId`). Es schreibt eine kurze Meldung `Error: …` nach `stderr` und gibt **Exit-Code 1** zurück.
+- Nur die Oberflächen fangen Fehler ab, die auf Benutzereingaben zurückgehen, also `InvalidTransaction`, ein ungültiges Datum, einen ungültigen Monat oder ein ungültiges Jahr, einen nicht lesbaren Betrag oder eine unbekannte Buchungs-ID (`UnknownTransactionId`). `cli.py` schreibt eine kurze Meldung `Error: …` nach `stderr` und gibt **Exit-Code 1** zurück. `web.py` antwortet mit Status **400** und zeigt dieselbe Meldung (HTML-maskiert) auf der Seite.
 - Für die meisten ungültigen Eingaben ohne Bezug zu einer Buchung reicht `ValueError`. Ausnahme ist `UnknownTransactionId` (in `storage.py`, abgeleitet von `LookupError`): „nicht gefunden“ muss sich von „ungültige Eingabe“ unterscheiden lassen, z. B. für 404 vs. 400 in einer späteren Web-Oberfläche.
-- Aufrufe von `storage` stehen in `cli.py` nie in einem `try`-Block, der `ValueError` abfängt, damit eine kaputte Datei nicht als Benutzerfehler gemeldet wird.
+- Aufrufe von `storage` stehen in `cli.py` und `web.py` nie in einem `try`-Block, der `ValueError` abfängt, damit eine kaputte Datei nicht als Benutzerfehler gemeldet wird.
 - Bei Erfolg gibt `main()` **0** zurück. Fehler in der Benutzung der Kommandozeile selbst (unbekannter Befehl, fehlendes Argument) meldet `argparse` mit Exit-Code 2.
-- Unerwartete Fehler (Programmfehler, kaputte Datei) werden nicht verschluckt, sondern brechen mit Traceback ab. So fallen sie auf, statt falsche Daten zu erzeugen.
+- Unerwartete Fehler (Programmfehler, kaputte Datei) werden nicht verschluckt, sondern brechen mit Traceback ab. So fallen sie auf, statt falsche Daten zu erzeugen. In der Web-Ansicht fängt `web.py` sie ebenfalls nicht ab; der WSGI-Server antwortet mit Status 500 und schreibt den Traceback ins Log.
 
 ## Dateien schreiben
 
@@ -59,6 +65,14 @@ Vorzeichen: Positive Beträge sind Einnahmen, negative Ausgaben. Ein Betrag von 
 - `JsonStorage` vergibt IDs beim Speichern (höchste vorhandene ID + 1). Eine ID ändert sich nie; nach dem Löschen wird nicht neu nummeriert. Wird die Buchung mit der höchsten ID gelöscht, kann ihre ID wieder vergeben werden.
 - Einträge ohne ID (ältere Dateien) bekommen beim Lesen IDs in Dateireihenfolge ab der höchsten vorhandenen ID + 1. Lesen schreibt nie; dauerhaft werden die IDs erst beim nächsten Speichern.
 - Doppelte oder ungültige IDs in der Datei gelten als kaputte Datei und brechen mit Traceback ab.
+
+## Web-Ansicht
+
+- `haushaltsbuch serve` startet einen Server aus `wsgiref.simple_server`, der nur an `127.0.0.1` bindet; eine Option für den Host gibt es nicht. Zugriff aus dem Netz ist nicht vorgesehen.
+- Die Web-Ansicht liest nur. Sie liest die Buchungen bei jeder Anfrage neu, sodass Änderungen über die Kommandozeile nach einem Neuladen sichtbar sind.
+- Alle Benutzerdaten (Beschreibung, Kategorie, Werte aus Query-Parametern, Fehlermeldungen) werden vor der Ausgabe mit `html.escape` maskiert.
+- Antworten sind HTML5 mit `Content-Type: text/html; charset=utf-8`. Kein JavaScript, keine externen Ressourcen; CSS nur inline in einem `<style>`-Block.
+- Unbekannte Pfade ergeben 404, andere Methoden als `GET` ergeben 405 mit `Allow: GET`.
 
 ## Abhängigkeiten
 

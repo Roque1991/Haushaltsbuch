@@ -1,6 +1,6 @@
 # Aufgabe 07: Web-Ansicht (nur lesen)
 
-**Status:** offen
+**Status:** erledigt
 
 ## User Story
 

@@ -1,6 +1,6 @@
 # Haushaltsbuch
 
-A command line tool to record household transactions, correct or delete them, list them and report income, expenses and balance per month or per year. Data is stored in a JSON file.
+A command line tool to record household transactions, correct or delete them, list them and report income, expenses and balance per month or per year, and show transactions and reports read-only in a browser. Data is stored in a JSON file.
 
 ## Requirements
 
@@ -212,6 +212,37 @@ Error: Invalid header, expected date,amount,category,description
 
 Both exit with code 1 and nothing is imported. A file with only the header imports 0 transactions and exits with code 0.
 
+### serve
+
+Starts a web server that shows the transactions and reports in a browser. The server listens only on `127.0.0.1`. `--port` defaults to `8000` and must be between 1 and 65535. Each page request reads the JSON file again, so changes made with other commands appear after a reload. Stop the server with Ctrl+C.
+
+```
+$ PYTHONPATH=src .venv/bin/python -m haushaltsbuch.cli serve --port 8000
+Serving on http://127.0.0.1:8000/ (press Ctrl+C to stop)
+^C
+Server stopped.
+```
+
+An invalid port or a port that is already in use gives exit code 1:
+
+```
+$ PYTHONPATH=src .venv/bin/python -m haushaltsbuch.cli serve --port 0
+Error: Invalid port '0', expected 1-65535
+```
+
+```
+$ PYTHONPATH=src .venv/bin/python -m haushaltsbuch.cli serve --port 8000
+Error: Cannot start server on port 8000
+```
+
+The pages:
+
+- `http://127.0.0.1:8000/` shows all transactions as a table with a filter form. `month` takes `YYYY-MM`, `category` takes a category or `all`. Example: `http://127.0.0.1:8000/?month=2026-03&category=groceries`.
+- `http://127.0.0.1:8000/report?period=2026-03` shows the monthly report, `http://127.0.0.1:8000/report?period=2026` the yearly report. Each month in the yearly report links to its monthly report.
+- An invalid filter or period gives HTTP status `400` and the same message as the command line, for example `Invalid month '2026-13', expected YYYY-MM`. A missing `period` gives `Missing period, expected YYYY-MM or YYYY`.
+
+Other paths give status `404`, other methods than `GET` give status `405`.
+
 ## Data file
 
 The JSON file is written atomically: the new content goes to a temporary file in the same directory, which then replaces the JSON file. If saving is interrupted, the file keeps its previous content. Files written by the program get the permissions `0600`, so only the owner can read or write them.
@@ -233,5 +264,7 @@ Lint:
 - `src/haushaltsbuch/models.py`: transactions and validation
 - `src/haushaltsbuch/storage.py`: reading and writing the JSON file
 - `src/haushaltsbuch/reports.py`: calculations for reports
+- `src/haushaltsbuch/formatting.py`: formatting of amounts and percentages, reading months and years
 - `src/haushaltsbuch/cli.py`: command line interface
+- `src/haushaltsbuch/web.py`: browser view (WSGI application)
 - `docs/architektur.md`: architecture rules (German)
