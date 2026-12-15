@@ -15,16 +15,16 @@ models  →  storage  →  reports  →  formatting  →  cli | web
 | `models.py`     | Fachliche Datentypen (`Transaction`), Validierung, `InvalidTransaction` | nur Standardbibliothek           |
 | `storage.py`    | Buchungen lesen und atomar schreiben (`JsonStorage`, `write_text_atomically`), IDs vergeben, Buchungen ändern und löschen (`UnknownTransactionId`), Buchungen aus CSV-Text einlesen (`parse_csv_transactions`) | `models`                         |
 | `reports.py`    | Auswertungen über Buchungen, z. B. Summen je Kategorie oder Monat       | `models`, bei Bedarf `storage`   |
-| `formatting.py` | Beträge und Prozente formatieren (`format_amount`, `format_percentage`), Monats- und Jahresangaben lesen (`parse_month`, `is_year`, `parse_year`) | `models`, Standardbibliothek     |
+| `formatting.py` | Beträge und Prozente formatieren (`format_amount`, `format_percentage`), Monats- und Jahresangaben lesen (`parse_month`, `is_year`, `parse_year`), Eingabetexte in eine `Transaction` umwandeln (`parse_transaction`), gemeinsame Meldungen von `cli` und `web` (`format_transaction_action`, `format_import_summary`, `format_csv_line_error`, `format_cannot_read_file`) | `models`, Standardbibliothek     |
 | `cli.py`        | Kommandozeile: Argumente parsen, Ausgabe formatieren, Exit-Code setzen, Webserver starten (`serve`) | alle Schichten                   |
-| `web.py`        | WSGI-App (`create_app`): Anfragen auswerten, HTML erzeugen, HTTP-Status setzen | `models`, `storage`, `reports`, `formatting` |
+| `web.py`        | WSGI-App (`create_app`): Anfragen und Formulare auswerten, CSV-Uploads lesen, über `JsonStorage` schreiben, HTML erzeugen, HTTP-Status setzen | `models`, `storage`, `reports`, `formatting` |
 
 Regeln:
 
 - Imports zeigen nur nach links, also von einer höheren Schicht zu einer tieferen. `models` kennt keine andere Schicht.
 - `cli` und `web` sind gleichrangig. `web` importiert nie `cli`. `cli` importiert `web` nur, um den Server zu starten. Kein anderes Modul importiert `cli` oder `web`.
 - Ein- und Ausgabe auf der Kommandozeile (`print`, `sys.exit`, `argparse`) gibt es nur in `cli.py`. HTTP-Ein- und -Ausgabe gibt es nur in `web.py`; `web.py` schreibt nichts auf `stdout`.
-- Formatierung von Beträgen und Prozenten und das Lesen von Monats- und Jahresangaben stehen nur in `formatting.py` und werden von `cli` und `web` gemeinsam genutzt.
+- Formatierung von Beträgen und Prozenten, das Lesen von Monats- und Jahresangaben, das Umwandeln von Eingabetexten in eine `Transaction` (`parse_transaction`) und die Meldungen zu Buchungen und zum Import stehen nur in `formatting.py` und werden von `cli` und `web` gemeinsam genutzt. So lauten Prüfung und Meldungen in beiden Oberflächen gleich.
 - `reports` rechnet nur. Am besten bekommt es eine Liste von `Transaction`-Objekten übergeben, statt selbst auf eine Datei zuzugreifen. So lässt es sich ohne Dateisystem testen.
 - Zirkuläre Imports sind damit ausgeschlossen. Wer einen Import „nach rechts“ braucht, hat Code in der falschen Schicht.
 
@@ -47,9 +47,9 @@ Vorzeichen: Positive Beträge sind Einnahmen, negative Ausgaben. Ein Betrag von 
 - Ungültige fachliche Daten werfen `InvalidTransaction` (definiert in `models.py`, abgeleitet von `ValueError`). Die Prüfung steht in `Transaction.__post_init__`, sodass es keine ungültige `Transaction` geben kann.
 - Tiefere Schichten fangen Fehler nicht ab und geben nichts aus. Sie werfen Exceptions und überlassen die Reaktion dem Aufrufer.
 - Ausnahme Aufräumen: Eine tiefere Schicht darf eine Exception (auch `BaseException` wie `KeyboardInterrupt`) kurz abfangen, um eigene Zwischenstände zu beseitigen (z. B. eine temporäre Datei löschen), muss sie danach aber mit `raise` unverändert weiterwerfen.
-- Nur die Oberflächen fangen Fehler ab, die auf Benutzereingaben zurückgehen, also `InvalidTransaction`, ein ungültiges Datum, einen ungültigen Monat oder ein ungültiges Jahr, einen nicht lesbaren Betrag oder eine unbekannte Buchungs-ID (`UnknownTransactionId`). `cli.py` schreibt eine kurze Meldung `Error: …` nach `stderr` und gibt **Exit-Code 1** zurück. `web.py` antwortet mit Status **400** und zeigt dieselbe Meldung (HTML-maskiert) auf der Seite.
+- Nur die Oberflächen fangen Fehler ab, die auf Benutzereingaben zurückgehen, also `InvalidTransaction`, ein ungültiges Datum, einen ungültigen Monat oder ein ungültiges Jahr, einen nicht lesbaren Betrag oder eine unbekannte Buchungs-ID (`UnknownTransactionId`). `cli.py` schreibt eine kurze Meldung `Error: …` nach `stderr` und gibt **Exit-Code 1** zurück. `web.py` antwortet mit Status **400** und zeigt dieselbe Meldung (HTML-maskiert) auf der Seite, bei einer unbekannten Buchungs-ID mit Status **404**.
 - Für die meisten ungültigen Eingaben ohne Bezug zu einer Buchung reicht `ValueError`. Ausnahme ist `UnknownTransactionId` (in `storage.py`, abgeleitet von `LookupError`): „nicht gefunden“ muss sich von „ungültige Eingabe“ unterscheiden lassen, z. B. für 404 vs. 400 in einer späteren Web-Oberfläche.
-- Aufrufe von `storage` stehen in `cli.py` und `web.py` nie in einem `try`-Block, der `ValueError` abfängt, damit eine kaputte Datei nicht als Benutzerfehler gemeldet wird.
+- Aufrufe von `storage` stehen in `cli.py` und `web.py` nie in einem `try`-Block, der `ValueError` abfängt, damit eine kaputte Datei nicht als Benutzerfehler gemeldet wird. Ausgenommen ist `parse_csv_transactions`: Es liest keine Datei, sondern wertet nur übergebenen Text aus; sein `ValueError` (falsche Kopfzeile) ist ein Benutzerfehler.
 - Bei Erfolg gibt `main()` **0** zurück. Fehler in der Benutzung der Kommandozeile selbst (unbekannter Befehl, fehlendes Argument) meldet `argparse` mit Exit-Code 2.
 - Unerwartete Fehler (Programmfehler, kaputte Datei) werden nicht verschluckt, sondern brechen mit Traceback ab. So fallen sie auf, statt falsche Daten zu erzeugen. In der Web-Ansicht fängt `web.py` sie ebenfalls nicht ab; der WSGI-Server antwortet mit Status 500 und schreibt den Traceback ins Log.
 
@@ -69,10 +69,14 @@ Vorzeichen: Positive Beträge sind Einnahmen, negative Ausgaben. Ein Betrag von 
 ## Web-Ansicht
 
 - `haushaltsbuch serve` startet einen Server aus `wsgiref.simple_server`, der nur an `127.0.0.1` bindet; eine Option für den Host gibt es nicht. Zugriff aus dem Netz ist nicht vorgesehen.
-- Die Web-Ansicht liest nur. Sie liest die Buchungen bei jeder Anfrage neu, sodass Änderungen über die Kommandozeile nach einem Neuladen sichtbar sind.
+- Die Web-Ansicht liest die Buchungen bei jeder Anfrage neu, sodass Änderungen über die Kommandozeile nach einem Neuladen sichtbar sind.
+- Sie legt Buchungen an, ändert und löscht sie und importiert CSV-Dateien. Geschrieben wird nur über `JsonStorage` (`add`, `add_all`, `update`, `delete`), also atomar. `GET` ändert nie Daten; Löschen braucht eine Bestätigungsseite und einen `POST`.
+- Post/Redirect/Get: Jeder erfolgreiche `POST` antwortet mit `303 See Other` und `Location`. Einzige Ausnahme ist ein Import mit übersprungenen Zeilen, dessen Ergebnisseite direkt mit `200` erscheint. Erfolgsmeldungen kommen nur über die Query-Parameter `saved`, `updated`, `deleted` und `imported` mit einer Ganzzahl; andere Werte werden ignoriert. Der Server hält keinen Zustand zwischen Anfragen.
+- Ein `POST` mit einem `Origin`-Header ungleich `http://` + `HTTP_HOST` wird mit `403` abgelehnt (Schutz vor Anfragen fremder Seiten, CSRF). Fehlt `Origin`, wird er angenommen.
+- Anfragen mit `CONTENT_LENGTH` über 1 MB werden vor dem Lesen mit `413` abgelehnt. `multipart/form-data` wird mit `email.parser.BytesParser` und `email.policy.HTTP` ausgewertet, nicht mit dem Modul `cgi`, das es seit Python 3.13 nicht mehr gibt.
 - Alle Benutzerdaten (Beschreibung, Kategorie, Werte aus Query-Parametern, Fehlermeldungen) werden vor der Ausgabe mit `html.escape` maskiert.
 - Antworten sind HTML5 mit `Content-Type: text/html; charset=utf-8`. Kein JavaScript, keine externen Ressourcen; CSS nur inline in einem `<style>`-Block.
-- Unbekannte Pfade ergeben 404, andere Methoden als `GET` ergeben 405 mit `Allow: GET`.
+- Unbekannte Pfade und nicht numerische IDs im Pfad ergeben 404. Nicht erlaubte Methoden ergeben 405 mit `Allow`: `GET` für `/` und `/report`, `GET, POST` für `/transactions/new`, `/transactions/<id>/edit`, `/transactions/<id>/delete` und `/import`.
 
 ## Abhängigkeiten
 

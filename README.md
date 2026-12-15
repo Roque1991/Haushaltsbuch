@@ -1,6 +1,6 @@
 # Haushaltsbuch
 
-A command line tool to record household transactions, correct or delete them, list them and report income, expenses and balance per month or per year, and show transactions and reports read-only in a browser. Data is stored in a JSON file.
+A command line tool to record household transactions, correct or delete them, list them and report income, expenses and balance per month or per year, and show, add, edit, delete and import transactions in a browser, next to the reports. Data is stored in a JSON file.
 
 ## Requirements
 
@@ -35,6 +35,13 @@ Adds a transaction and prints its ID. `--date` defaults to today (`YYYY-MM-DD`),
 ```
 $ PYTHONPATH=src .venv/bin/python -m haushaltsbuch.cli new -12.50 groceries --description "shopping" --date 2026-03-05
 Transaction 2 saved.
+```
+
+An invalid amount gives exit code 1 and the file stays unchanged. An amount that starts with `-` but is not a valid number needs `--` before it, otherwise the parser reads it as an option:
+
+```
+$ PYTHONPATH=src .venv/bin/python -m haushaltsbuch.cli new -- -12,50 groceries
+Error: Invalid amount '-12,50'
 ```
 
 ### list
@@ -214,7 +221,7 @@ Both exit with code 1 and nothing is imported. A file with only the header impor
 
 ### serve
 
-Starts a web server that shows the transactions and reports in a browser. The server listens only on `127.0.0.1`. `--port` defaults to `8000` and must be between 1 and 65535. Each page request reads the JSON file again, so changes made with other commands appear after a reload. Stop the server with Ctrl+C.
+Starts a web server that shows the transactions and reports in a browser and lets you add, edit, delete and import transactions there. The server listens only on `127.0.0.1` and has no login; it is meant for the local user only. `--port` defaults to `8000` and must be between 1 and 65535. Each page request reads the JSON file again, so changes made with other commands appear after a reload. Stop the server with Ctrl+C.
 
 ```
 $ PYTHONPATH=src .venv/bin/python -m haushaltsbuch.cli serve --port 8000
@@ -237,11 +244,16 @@ Error: Cannot start server on port 8000
 
 The pages:
 
-- `http://127.0.0.1:8000/` shows all transactions as a table with a filter form. `month` takes `YYYY-MM`, `category` takes a category or `all`. Example: `http://127.0.0.1:8000/?month=2026-03&category=groceries`.
+- `http://127.0.0.1:8000/` shows all transactions as a table with a filter form and an Edit and Delete link per row. `month` takes `YYYY-MM`, `category` takes a category or `all`. Example: `http://127.0.0.1:8000/?month=2026-03&category=groceries`. After a change, the list shows a message such as `Transaction 7 saved.`
+- `http://127.0.0.1:8000/transactions/new` shows a form (`date`, `amount`, `category`, `description`). Sending it saves the transaction and redirects to `/?saved=<id>`.
+- `http://127.0.0.1:8000/transactions/7/edit` shows the same form filled with the values of transaction 7. Sending it redirects to `/?updated=7`.
+- `http://127.0.0.1:8000/transactions/7/delete` shows transaction 7 and a Delete button. Only sending the button deletes it, and it redirects to `/?deleted=7`. Opening the page changes nothing.
+- `http://127.0.0.1:8000/import` takes a CSV file (same format as `import`, at most 1 MB). If all lines are valid, it redirects to `/?imported=<n>`. If lines were skipped, the result page shows the line errors and the summary, with a link back to the list. Reloading that result page sends the upload again and can import the valid lines a second time.
 - `http://127.0.0.1:8000/report?period=2026-03` shows the monthly report, `http://127.0.0.1:8000/report?period=2026` the yearly report. Each month in the yearly report links to its monthly report.
-- An invalid filter or period gives HTTP status `400` and the same message as the command line, for example `Invalid month '2026-13', expected YYYY-MM`. A missing `period` gives `Missing period, expected YYYY-MM or YYYY`.
+- Invalid input gives HTTP status `400`, the form again with the entered values and the same message as the command line, for example `Error: Invalid amount '-12,50'`. An invalid filter or period gives `400` with the message as well, for example `Invalid month '2026-13', expected YYYY-MM`. A missing `period` gives `Missing period, expected YYYY-MM or YYYY`.
+- An unknown transaction ID gives status `404` with `Unknown transaction id <id>`. A `POST` whose `Origin` header names another site gives `403`. A request larger than 1 MB gives `413`.
 
-Other paths give status `404`, other methods than `GET` give status `405`.
+Other paths give status `404`, other methods than `GET` and `POST` give status `405` with an `Allow` header.
 
 ## Data file
 

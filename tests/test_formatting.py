@@ -1,4 +1,5 @@
 import ast
+import datetime
 import importlib
 import sys
 from decimal import Decimal
@@ -7,6 +8,7 @@ from pathlib import Path
 import pytest
 
 import haushaltsbuch
+from haushaltsbuch.models import InvalidTransaction
 
 
 @pytest.fixture
@@ -80,3 +82,60 @@ def test_formatting_imports_only_stdlib_and_models():
         if module.split(".")[0] not in allowed and module != "haushaltsbuch.models"
     ]
     assert disallowed == []
+
+
+def test_parse_transaction_returns_transaction_without_id(formatting):
+    transaction = formatting.parse_transaction("2026-03-05", "-12.50", "groceries", "shopping")
+    assert transaction.id is None
+    assert transaction.date == datetime.date(2026, 3, 5)
+    assert transaction.amount == Decimal("-12.50")
+    assert transaction.category == "groceries"
+    assert transaction.description == "shopping"
+
+
+@pytest.mark.parametrize("text", ["-12,50", "abc", ""])
+def test_parse_transaction_rejects_invalid_amount(formatting, text):
+    with pytest.raises(ValueError) as error:
+        formatting.parse_transaction("2026-03-05", text, "groceries", "")
+    assert str(error.value) == f"Invalid amount '{text}'"
+
+
+@pytest.mark.parametrize("text", ["2026-13-01", ""])
+def test_parse_transaction_rejects_invalid_date(formatting, text):
+    with pytest.raises(ValueError) as error:
+        formatting.parse_transaction(text, "-12.50", "groceries", "")
+    assert str(error.value) == f"Invalid date '{text}', expected YYYY-MM-DD"
+
+
+def test_parse_transaction_unknown_category_raises_invalid_transaction(formatting):
+    with pytest.raises(InvalidTransaction, match="unknown category 'hobby'"):
+        formatting.parse_transaction("2026-03-05", "-12.50", "hobby", "")
+
+
+@pytest.mark.parametrize(
+    ("imported", "skipped", "expected"),
+    [
+        (1, 1, "Imported 1 transaction, skipped 1 line."),
+        (1, 0, "Imported 1 transaction, skipped 0 lines."),
+        (0, 1, "Imported 0 transactions, skipped 1 line."),
+        (2, 2, "Imported 2 transactions, skipped 2 lines."),
+        (0, 0, "Imported 0 transactions, skipped 0 lines."),
+    ],
+)
+def test_format_import_summary(formatting, imported, skipped, expected):
+    assert formatting.format_import_summary(imported, skipped) == expected
+
+
+def test_format_csv_line_error(formatting):
+    assert formatting.format_csv_line_error(4, "invalid amount 'abc'") == (
+        "line 4: invalid amount 'abc'"
+    )
+
+
+def test_format_cannot_read_file(formatting):
+    assert formatting.format_cannot_read_file("march.csv") == "Cannot read file 'march.csv'"
+
+
+@pytest.mark.parametrize("action", ["saved", "updated", "deleted"])
+def test_format_transaction_action(formatting, action):
+    assert formatting.format_transaction_action(7, action) == f"Transaction 7 {action}."

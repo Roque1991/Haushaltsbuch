@@ -5,18 +5,22 @@ import csv
 import dataclasses
 import datetime
 import sys
-from decimal import Decimal, InvalidOperation
+from decimal import Decimal
 from pathlib import Path
 from wsgiref.simple_server import make_server
 
 from haushaltsbuch.formatting import (
     format_amount,
+    format_cannot_read_file,
+    format_csv_line_error,
+    format_import_summary,
     format_percentage,
+    format_transaction_action,
     is_year,
     parse_month,
+    parse_transaction,
     parse_year,
 )
-from haushaltsbuch.models import Transaction
 from haushaltsbuch.reports import (
     Balance,
     filter_transactions,
@@ -83,41 +87,20 @@ def _build_parser() -> argparse.ArgumentParser:
     return parser
 
 
-def _parse_amount(text: str) -> Decimal:
-    return Decimal(text)
-
-
-def _parse_date(text: str) -> datetime.date:
-    return datetime.date.fromisoformat(text)
-
-
 def _print_error(message: object) -> int:
     print(f"Error: {message}", file=sys.stderr)
     return EXIT_INVALID_INPUT
 
 
 def _add_transaction(storage: JsonStorage, args: argparse.Namespace) -> int:
+    date_text = args.date or datetime.date.today().isoformat()
     try:
-        date = _parse_date(args.date) if args.date else datetime.date.today()
-        transaction = Transaction(date, _parse_amount(args.amount), args.category, args.description)
-    except (ValueError, InvalidOperation) as error:
+        transaction = parse_transaction(date_text, args.amount, args.category, args.description)
+    except ValueError as error:
         return _print_error(error)
     saved = storage.add(transaction)
-    print(f"Transaction {saved.id} saved.")
+    print(format_transaction_action(saved.id, "saved"))
     return EXIT_OK
-
-
-def _changes_from_args(args: argparse.Namespace) -> dict[str, object]:
-    changes: dict[str, object] = {}
-    if args.amount is not None:
-        changes["amount"] = _parse_amount(args.amount)
-    if args.category is not None:
-        changes["category"] = args.category
-    if args.description is not None:
-        changes["description"] = args.description
-    if args.date is not None:
-        changes["date"] = _parse_date(args.date)
-    return changes
 
 
 def _edit_transaction(storage: JsonStorage, args: argparse.Namespace) -> int:
@@ -126,19 +109,21 @@ def _edit_transaction(storage: JsonStorage, args: argparse.Namespace) -> int:
             "Nothing to change, use --amount, --category, --description or --date"
         )
     try:
-        changes = _changes_from_args(args)
-    except (ValueError, InvalidOperation) as error:
-        return _print_error(error)
-    try:
-        transaction = storage.get(args.transaction_id)
+        existing = storage.get(args.transaction_id)
     except UnknownTransactionId as error:
         return _print_error(error)
     try:
-        updated = dataclasses.replace(transaction, **changes)
+        parsed = parse_transaction(
+            args.date if args.date is not None else existing.date.isoformat(),
+            args.amount if args.amount is not None else str(existing.amount),
+            args.category if args.category is not None else existing.category,
+            args.description if args.description is not None else existing.description,
+        )
     except ValueError as error:
         return _print_error(error)
+    updated = dataclasses.replace(parsed, id=existing.id)
     storage.update(updated)
-    print(f"Transaction {updated.id} updated.")
+    print(format_transaction_action(updated.id, "updated"))
     return EXIT_OK
 
 
@@ -147,7 +132,7 @@ def _delete_transaction(storage: JsonStorage, args: argparse.Namespace) -> int:
         deleted = storage.delete(args.transaction_id)
     except UnknownTransactionId as error:
         return _print_error(error)
-    print(f"Transaction {deleted.id} deleted.")
+    print(format_transaction_action(deleted.id, "deleted"))
     return EXIT_OK
 
 
@@ -264,29 +249,19 @@ def _format_balance_row(label: str, balance: Balance) -> str:
     )
 
 
-def format_import_summary(imported: int, skipped: int) -> str:
-    transactions = "transaction" if imported == 1 else "transactions"
-    lines = "line" if skipped == 1 else "lines"
-    return f"Imported {imported} {transactions}, skipped {skipped} {lines}."
-
-
 def _import_transactions(storage: JsonStorage, args: argparse.Namespace) -> int:
-    cannot_read = f"Error: Cannot read file '{args.csv_file}'"
     try:
         text = Path(args.csv_file).read_text(encoding="utf-8-sig")
     except (OSError, UnicodeDecodeError):
-        print(cannot_read, file=sys.stderr)
-        return EXIT_INVALID_INPUT
+        return _print_error(format_cannot_read_file(args.csv_file))
     try:
         result = parse_csv_transactions(text)
     except csv.Error:
-        print(cannot_read, file=sys.stderr)
-        return EXIT_INVALID_INPUT
+        return _print_error(format_cannot_read_file(args.csv_file))
     except ValueError as error:
-        print(f"Error: {error}", file=sys.stderr)
-        return EXIT_INVALID_INPUT
+        return _print_error(error)
     for line_error in result.errors:
-        print(f"Error: line {line_error.line_number}: {line_error.reason}", file=sys.stderr)
+        _print_error(format_csv_line_error(line_error.line_number, line_error.reason))
     storage.add_all(result.transactions)
     print(format_import_summary(len(result.transactions), len(result.errors)))
     return EXIT_INVALID_INPUT if result.errors else EXIT_OK
