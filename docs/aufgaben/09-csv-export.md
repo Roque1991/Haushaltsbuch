@@ -1,6 +1,6 @@
 # Aufgabe 09: CSV-Export
 
-**Status:** offen
+**Status:** erledigt
 
 ## User Story
 
