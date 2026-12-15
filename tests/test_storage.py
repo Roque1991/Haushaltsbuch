@@ -1,6 +1,7 @@
 import ast
 import csv
 import datetime
+import os
 import sys
 from decimal import Decimal
 from pathlib import Path
@@ -168,14 +169,14 @@ def test_add_all_appends_to_existing_transactions_in_order(tmp_path):
 def test_add_all_writes_file_once(tmp_path, monkeypatch):
     book = JsonStorage(tmp_path / "book.json")
     book.add(_transaction(1, "-1.00"))
-    original_write_text = Path.write_text
+    original_replace = os.replace
     calls = []
 
-    def counting_write_text(self, *args, **kwargs):
-        calls.append(self)
-        return original_write_text(self, *args, **kwargs)
+    def counting_replace(source, destination):
+        calls.append(destination)
+        return original_replace(source, destination)
 
-    monkeypatch.setattr(Path, "write_text", counting_write_text)
+    monkeypatch.setattr(os, "replace", counting_replace)
     book.add_all([_transaction(2, "-2.00"), _transaction(3, "-3.00")])
     assert len(calls) == 1
 
@@ -202,3 +203,166 @@ def test_storage_imports_only_stdlib_and_models():
         if module.split(".")[0] not in allowed and module != "haushaltsbuch.models"
     ]
     assert disallowed == []
+
+
+FAILURES = [
+    ("fsync", OSError("disk full")),
+    ("replace", OSError("cannot replace")),
+    ("fsync", KeyboardInterrupt()),
+]
+FAILURE_IDS = ["fsync-oserror", "replace-oserror", "fsync-keyboardinterrupt"]
+
+
+def _record_replace(monkeypatch):
+    sources = []
+    original_replace = os.replace
+
+    def recording_replace(source, destination):
+        sources.append(Path(source))
+        return original_replace(source, destination)
+
+    monkeypatch.setattr(os, "replace", recording_replace)
+    return sources
+
+
+def _make_failing(monkeypatch, function_name, error):
+    def failing(*args, **kwargs):
+        raise error
+
+    monkeypatch.setattr(os, function_name, failing)
+
+
+def test_write_text_atomically_writes_text_as_utf8(tmp_path):
+    path = tmp_path / "book.json"
+    storage.write_text_atomically(path, "Käse 5 €")
+    assert path.read_bytes() == "Käse 5 €".encode()
+
+
+def test_write_text_atomically_replaces_existing_file(tmp_path):
+    path = tmp_path / "book.json"
+    path.write_text("old", encoding="utf-8")
+    storage.write_text_atomically(path, "new")
+    assert path.read_text(encoding="utf-8") == "new"
+
+
+def test_write_text_atomically_creates_missing_target_file(tmp_path):
+    path = tmp_path / "book.json"
+    storage.write_text_atomically(path, "new")
+    assert path.read_text(encoding="utf-8") == "new"
+
+
+def test_write_text_atomically_does_not_create_missing_directory(tmp_path):
+    directory = tmp_path / "missing"
+    with pytest.raises(FileNotFoundError):
+        storage.write_text_atomically(directory / "book.json", "new")
+    assert not directory.exists()
+
+
+def test_write_text_atomically_leaves_no_temporary_file(tmp_path):
+    path = tmp_path / "book.json"
+    storage.write_text_atomically(path, "new")
+    assert list(tmp_path.iterdir()) == [path]
+
+
+def test_write_text_atomically_creates_temporary_file_in_target_directory(tmp_path, monkeypatch):
+    sources = _record_replace(monkeypatch)
+    storage.write_text_atomically(tmp_path / "book.json", "new")
+    assert [source.parent for source in sources] == [tmp_path]
+
+
+def test_write_text_atomically_names_temporary_file_after_target(tmp_path, monkeypatch):
+    sources = _record_replace(monkeypatch)
+    storage.write_text_atomically(tmp_path / "book.json", "new")
+    name = sources[0].name
+    assert name.startswith(".book.json.") and name.endswith(".tmp")
+
+
+def test_write_text_atomically_uses_unique_temporary_names(tmp_path, monkeypatch):
+    sources = _record_replace(monkeypatch)
+    path = tmp_path / "book.json"
+    storage.write_text_atomically(path, "first")
+    storage.write_text_atomically(path, "second")
+    assert len(sources) == 2 and sources[0] != sources[1]
+
+
+def test_write_text_atomically_flushes_content_before_fsync(tmp_path, monkeypatch):
+    text = "Käse 5 €"
+    sizes = []
+
+    def recording_fsync(fd):
+        sizes.append(os.fstat(fd).st_size)
+
+    monkeypatch.setattr(os, "fsync", recording_fsync)
+    storage.write_text_atomically(tmp_path / "book.json", text)
+    assert sizes == [len(text.encode("utf-8"))]
+
+
+def test_write_text_atomically_fsyncs_before_replace(tmp_path, monkeypatch):
+    events = []
+    original_fsync = os.fsync
+    original_replace = os.replace
+
+    def recording_fsync(fd):
+        events.append("fsync")
+        return original_fsync(fd)
+
+    def recording_replace(source, destination):
+        events.append("replace")
+        return original_replace(source, destination)
+
+    monkeypatch.setattr(os, "fsync", recording_fsync)
+    monkeypatch.setattr(os, "replace", recording_replace)
+    storage.write_text_atomically(tmp_path / "book.json", "new")
+    assert events == ["fsync", "replace"]
+
+
+def test_write_text_atomically_calls_replace_once(tmp_path, monkeypatch):
+    sources = _record_replace(monkeypatch)
+    storage.write_text_atomically(tmp_path / "book.json", "new")
+    assert len(sources) == 1
+
+
+@pytest.mark.parametrize("function_name, error", FAILURES, ids=FAILURE_IDS)
+def test_write_text_atomically_failure_keeps_target_unchanged(
+    tmp_path, monkeypatch, function_name, error
+):
+    path = tmp_path / "book.json"
+    path.write_bytes(b"old content")
+    _make_failing(monkeypatch, function_name, error)
+    with pytest.raises(type(error)):
+        storage.write_text_atomically(path, "new content")
+    assert path.read_bytes() == b"old content"
+
+
+@pytest.mark.parametrize("function_name, error", FAILURES, ids=FAILURE_IDS)
+def test_write_text_atomically_failure_removes_temporary_file(
+    tmp_path, monkeypatch, function_name, error
+):
+    path = tmp_path / "book.json"
+    path.write_bytes(b"old content")
+    _make_failing(monkeypatch, function_name, error)
+    with pytest.raises(type(error)):
+        storage.write_text_atomically(path, "new content")
+    assert list(tmp_path.glob(".book.json.*.tmp")) == []
+
+
+@pytest.mark.parametrize("function_name, error", FAILURES, ids=FAILURE_IDS)
+def test_write_text_atomically_failure_propagates_original_error(
+    tmp_path, monkeypatch, function_name, error
+):
+    path = tmp_path / "book.json"
+    path.write_bytes(b"old content")
+    _make_failing(monkeypatch, function_name, error)
+    with pytest.raises(type(error)) as raised:
+        storage.write_text_atomically(path, "new content")
+    assert raised.value is error
+
+
+def test_add_keeps_existing_transactions_when_replace_fails(tmp_path, monkeypatch):
+    book = JsonStorage(tmp_path / "book.json")
+    old = [_transaction(1, "-1.00"), _transaction(2, "-2.00")]
+    book.add_all(old)
+    _make_failing(monkeypatch, "replace", OSError("cannot replace"))
+    with pytest.raises(OSError):
+        book.add(_transaction(3, "-3.00"))
+    assert book.all() == old

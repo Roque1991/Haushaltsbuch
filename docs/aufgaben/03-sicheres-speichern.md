@@ -1,6 +1,6 @@
 # Aufgabe 03: Sicheres Speichern
 
-**Status:** offen
+**Status:** erledigt
 
 ## User Story
 
