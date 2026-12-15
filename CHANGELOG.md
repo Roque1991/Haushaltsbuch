@@ -8,6 +8,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- Add the web form `/transactions/new` to record a transaction in the browser.
+- Add the web form `/transactions/<id>/edit` to change a transaction in the browser.
+- Add the web page `/transactions/<id>/delete`, which deletes a transaction only after a second confirmation click.
+- Add the web page `/import`, which uploads a CSV file and imports it like `import`.
+- Add Edit and Delete links to each row of the transaction list in the browser.
 - Add the `serve` command, which starts a read-only web server on `127.0.0.1` (option `--port`, default 8000) and prints its start and stop messages.
 - Add the transaction page `/` with a filter form for month and category.
 - Add the report pages `/report?period=<YYYY-MM>` and `/report?period=<YYYY>`, with links from each month of the yearly report to its monthly report.
@@ -25,6 +30,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- Change the error for an invalid amount to `Error: Invalid amount '<text>'`, for `new`, `edit` and the web view alike.
 - Change `report <YYYY-MM>` to print `No transactions in <YYYY-MM>.` for a month without transactions, and `No expenses.` for a month with only income.
 - Change `new` to print the ID of the saved transaction.
 - Change `list` to show the ID as first column.
@@ -35,4 +41,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Security
 
+- Reject `POST` requests whose `Origin` header names another site with `403`.
+- Reject request bodies larger than 1 MB with `413`.
 - Restrict newly written JSON files to owner read and write (`0600`).

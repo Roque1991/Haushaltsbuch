@@ -287,20 +287,6 @@ def test_import_without_file_argument_exits_with_code_2(tmp_path):
     assert exit_info.value.code == 2
 
 
-@pytest.mark.parametrize(
-    "imported, skipped, expected",
-    [
-        (1, 1, "Imported 1 transaction, skipped 1 line."),
-        (1, 0, "Imported 1 transaction, skipped 0 lines."),
-        (0, 1, "Imported 0 transactions, skipped 1 line."),
-        (2, 2, "Imported 2 transactions, skipped 2 lines."),
-        (0, 0, "Imported 0 transactions, skipped 0 lines."),
-    ],
-)
-def test_format_import_summary(imported, skipped, expected):
-    assert cli.format_import_summary(imported, skipped) == expected
-
-
 def test_new_does_not_catch_storage_error(tmp_path, monkeypatch):
     def failing_replace(source, destination):
         raise OSError("disk full")
@@ -518,8 +504,7 @@ def test_list_filtered_by_month_and_category_prints_example_output(tmp_path, cap
     argv = ["--file", str(path), "list", "--month", "2026-03", "--category", "groceries"]
     assert main(argv) == 0
     assert capsys.readouterr().out == (
-        f"{LIST_HEADER}\n"
-        "   2  2026-03-03  groceries     -45,90 €  Market, weekly shopping\n"
+        f"{LIST_HEADER}\n   2  2026-03-03  groceries     -45,90 €  Market, weekly shopping\n"
     )
 
 
@@ -805,3 +790,24 @@ def test_serve_non_numeric_port_exits_with_code_2(tmp_path, servers):
     with pytest.raises(SystemExit) as exit_info:
         main(["--file", str(tmp_path / "book.json"), "serve", "--port", "abc"])
     assert exit_info.value.code == 2
+
+
+def test_cli_uses_shared_functions_from_formatting():
+    from haushaltsbuch import formatting
+
+    assert cli.parse_transaction is formatting.parse_transaction
+    assert cli.format_import_summary is formatting.format_import_summary
+
+
+def test_new_invalid_amount_prints_invalid_amount_message(tmp_path, capsys):
+    file = str(tmp_path / "book.json")
+    assert main(["--file", file, "new", "--", "-12,50", "groceries"]) == 1
+    assert capsys.readouterr().err == "Error: Invalid amount '-12,50'\n"
+
+
+def test_edit_invalid_amount_prints_invalid_amount_message(tmp_path, capsys):
+    path = _prepare_book(tmp_path, capsys, [_stored(1)])
+    before = path.read_bytes()
+    assert main(["--file", str(path), "edit", "1", "--amount", "abc"]) == 1
+    assert capsys.readouterr().err == "Error: Invalid amount 'abc'\n"
+    assert path.read_bytes() == before

@@ -1,6 +1,6 @@
 # Aufgabe 08: Web-Oberfläche bearbeiten
 
-**Status:** offen
+**Status:** erledigt
 
 ## User Story
 
