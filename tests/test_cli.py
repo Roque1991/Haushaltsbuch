@@ -1,5 +1,7 @@
 import csv
+import dataclasses
 import datetime
+import json
 import os
 from decimal import Decimal
 
@@ -184,7 +186,10 @@ def test_import_example_returns_exit_code_1(tmp_path):
 
 def test_import_example_saves_valid_transactions_in_order(tmp_path):
     _run_import(tmp_path, EXAMPLE_CSV)
-    assert JsonStorage(tmp_path / "book.json").all() == EXAMPLE_TRANSACTIONS
+    expected = [
+        dataclasses.replace(t, id=number) for number, t in enumerate(EXAMPLE_TRANSACTIONS, 1)
+    ]
+    assert JsonStorage(tmp_path / "book.json").all() == expected
 
 
 def test_import_all_valid_returns_exit_code_0(tmp_path, capsys):
@@ -202,8 +207,8 @@ def test_import_appends_to_existing_transactions(tmp_path, capsys):
     capsys.readouterr()
     _run_import(tmp_path, CSV_HEADER_LINE + "2026-03-01,-900.00,rent,March rent\n")
     assert JsonStorage(book).all() == [
-        Transaction(datetime.date(2026, 2, 1), Decimal("-5.00"), "groceries", ""),
-        Transaction(datetime.date(2026, 3, 1), Decimal("-900.00"), "rent", "March rent"),
+        Transaction(datetime.date(2026, 2, 1), Decimal("-5.00"), "groceries", "", id=1),
+        Transaction(datetime.date(2026, 3, 1), Decimal("-900.00"), "rent", "March rent", id=2),
     ]
 
 
@@ -290,3 +295,173 @@ def test_new_does_not_catch_storage_error(tmp_path, monkeypatch):
     monkeypatch.setattr(os, "replace", failing_replace)
     with pytest.raises(OSError, match="disk full"):
         main(["--file", str(tmp_path / "book.json"), "new", "-12.50", "groceries"])
+
+
+def _prepare_book(tmp_path, capsys, records):
+    path = tmp_path / "book.json"
+    path.write_text(json.dumps(records), encoding="utf-8")
+    capsys.readouterr()
+    return path
+
+
+def _stored(id, date="2026-03-05", amount="-12.50", category="groceries", description="shopping"):
+    return {
+        "id": id,
+        "date": date,
+        "amount": amount,
+        "category": category,
+        "description": description,
+    }
+
+
+def _example_book(tmp_path, capsys):
+    return _prepare_book(tmp_path, capsys, [_stored(5, date="2026-03-01"), _stored(6)])
+
+
+def test_new_prints_saved_id(tmp_path, capsys):
+    file = str(tmp_path / "book.json")
+    assert main(["--file", file, "new", "-12.50", "groceries"]) == 0
+    assert capsys.readouterr().out == "Transaction 1 saved.\n"
+
+
+def test_example_edit_prints_updated(tmp_path, capsys):
+    path = _example_book(tmp_path, capsys)
+    argv = ["--file", str(path), "edit", "6", "--amount", "-14.20"]
+    argv += ["--description", "weekly shopping"]
+    assert main(argv) == 0
+    assert capsys.readouterr().out == "Transaction 6 updated.\n"
+
+
+def test_example_edited_record_in_file(tmp_path, capsys):
+    path = _example_book(tmp_path, capsys)
+    argv = ["--file", str(path), "edit", "6", "--amount", "-14.20"]
+    argv += ["--description", "weekly shopping"]
+    main(argv)
+    assert json.loads(path.read_text(encoding="utf-8"))[1] == {
+        "id": 6,
+        "date": "2026-03-05",
+        "amount": "-14.20",
+        "category": "groceries",
+        "description": "weekly shopping",
+    }
+
+
+def test_example_delete_prints_deleted(tmp_path, capsys):
+    path = _example_book(tmp_path, capsys)
+    assert main(["--file", str(path), "delete", "6"]) == 0
+    assert capsys.readouterr().out == "Transaction 6 deleted.\n"
+
+
+def test_example_second_delete_reports_unknown_id(tmp_path, capsys):
+    path = _example_book(tmp_path, capsys)
+    main(["--file", str(path), "delete", "6"])
+    capsys.readouterr()
+    assert main(["--file", str(path), "delete", "6"]) == 1
+    assert capsys.readouterr().err == "Error: Unknown transaction id 6\n"
+
+
+@pytest.mark.parametrize(
+    ("option", "value", "field", "expected"),
+    [
+        ("--amount", "-20.00", "amount", "-20.00"),
+        ("--category", "rent", "category", "rent"),
+        ("--description", "other text", "description", "other text"),
+        ("--date", "2026-04-01", "date", "2026-04-01"),
+    ],
+)
+def test_edit_changes_only_given_field(tmp_path, capsys, option, value, field, expected):
+    path = _prepare_book(tmp_path, capsys, [_stored(1)])
+    assert main(["--file", str(path), "edit", "1", option, value]) == 0
+    record = json.loads(path.read_text(encoding="utf-8"))[0]
+    assert record == {**_stored(1), field: expected}
+
+
+def test_edit_empty_description_clears_description(tmp_path, capsys):
+    path = _prepare_book(tmp_path, capsys, [_stored(1)])
+    assert main(["--file", str(path), "edit", "1", "--description", ""]) == 0
+    assert json.loads(path.read_text(encoding="utf-8"))[0]["description"] == ""
+
+
+@pytest.mark.parametrize(
+    "option",
+    [
+        ["--amount", "abc"],
+        ["--amount", "0"],
+        ["--date", "2026-13-01"],
+        ["--category", "hobby"],
+    ],
+)
+def test_edit_invalid_input_returns_exit_code_1_and_keeps_file(tmp_path, capsys, option):
+    path = _prepare_book(tmp_path, capsys, [_stored(1)])
+    before = path.read_bytes()
+    assert main(["--file", str(path), "edit", "1", *option]) == 1
+    error = capsys.readouterr().err
+    assert error.startswith("Error:")
+    assert "Traceback" not in error
+    assert path.read_bytes() == before
+
+
+def test_edit_unknown_category_prints_same_message_as_new(tmp_path, capsys):
+    path = _prepare_book(tmp_path, capsys, [_stored(1)])
+    main(["--file", str(path), "edit", "1", "--category", "hobby"])
+    assert capsys.readouterr().err == "Error: unknown category 'hobby'\n"
+
+
+def test_edit_without_option_reports_nothing_to_change(tmp_path, capsys):
+    path = _prepare_book(tmp_path, capsys, [_stored(1)])
+    assert main(["--file", str(path), "edit", "1"]) == 1
+    assert capsys.readouterr().err == (
+        "Error: Nothing to change, use --amount, --category, --description or --date\n"
+    )
+
+
+def test_edit_unknown_id_returns_exit_code_1(tmp_path, capsys):
+    path = _prepare_book(tmp_path, capsys, [_stored(1)])
+    assert main(["--file", str(path), "edit", "99", "--amount", "-1.00"]) == 1
+    assert capsys.readouterr().err == "Error: Unknown transaction id 99\n"
+
+
+@pytest.mark.parametrize("transaction_id", ["99", "0", "-1"])
+def test_delete_unknown_id_keeps_file(tmp_path, capsys, transaction_id):
+    path = _prepare_book(tmp_path, capsys, [_stored(1)])
+    before = path.read_bytes()
+    assert main(["--file", str(path), "delete", transaction_id]) == 1
+    assert capsys.readouterr().err == f"Error: Unknown transaction id {transaction_id}\n"
+    assert path.read_bytes() == before
+
+
+def test_delete_on_missing_file_reports_unknown_id(tmp_path, capsys):
+    path = tmp_path / "book.json"
+    assert main(["--file", str(path), "delete", "1"]) == 1
+    assert capsys.readouterr().err == "Error: Unknown transaction id 1\n"
+    assert not path.exists()
+
+
+def test_delete_with_non_numeric_id_exits_with_code_2(tmp_path):
+    with pytest.raises(SystemExit) as exit_info:
+        main(["--file", str(tmp_path / "book.json"), "delete", "abc"])
+    assert exit_info.value.code == 2
+
+
+def test_delete_without_id_exits_with_code_2(tmp_path):
+    with pytest.raises(SystemExit) as exit_info:
+        main(["--file", str(tmp_path / "book.json"), "delete"])
+    assert exit_info.value.code == 2
+
+
+def test_edit_with_non_numeric_id_exits_with_code_2(tmp_path):
+    with pytest.raises(SystemExit) as exit_info:
+        main(["--file", str(tmp_path / "book.json"), "edit", "abc", "--amount", "-1.00"])
+    assert exit_info.value.code == 2
+
+
+def test_list_shows_id_as_first_column(tmp_path, capsys):
+    path = _prepare_book(tmp_path, capsys, [_stored(1, date="2026-12-01")])
+    assert main(["--file", str(path), "list"]) == 0
+    assert capsys.readouterr().out.startswith("   1  2026-12-01")
+
+
+def test_edit_does_not_catch_corrupt_file_error(tmp_path, capsys):
+    path = _prepare_book(tmp_path, capsys, [_stored(1), _stored(1)])
+    with pytest.raises(ValueError):
+        main(["--file", str(path), "edit", "1", "--amount", "-1.00"])

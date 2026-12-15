@@ -1,6 +1,7 @@
 """Persistence of transactions in a JSON file and parsing of CSV text."""
 
 import csv
+import dataclasses
 import datetime
 import io
 import json
@@ -78,6 +79,13 @@ def _transaction_from_csv_row(row: list[str]) -> Transaction:
         raise _InvalidCsvRow(str(error)) from error
 
 
+class UnknownTransactionId(LookupError):
+    """Raised when no stored transaction has the requested id."""
+
+    def __init__(self, transaction_id: int | None) -> None:
+        super().__init__(f"Unknown transaction id {transaction_id}")
+
+
 class JsonStorage:
     """Stores transactions as a list of objects in a JSON file.
 
@@ -88,19 +96,54 @@ class JsonStorage:
         self.path = Path(path)
 
     def all(self) -> list[Transaction]:
+        """Return all transactions; those stored without an id get one assigned in memory."""
         if not self.path.exists():
             return []
         records = json.loads(self.path.read_text(encoding="utf-8"))
-        return [_from_record(record) for record in records]
+        return _with_ids([_from_record(record) for record in records])
 
-    def add(self, transaction: Transaction) -> None:
-        self.add_all([transaction])
+    def get(self, transaction_id: int) -> Transaction:
+        """Return the transaction with the given id."""
+        for transaction in self.all():
+            if transaction.id == transaction_id:
+                return transaction
+        raise UnknownTransactionId(transaction_id)
 
-    def add_all(self, transactions: list[Transaction]) -> None:
-        """Append all transactions with a single write; write nothing if empty."""
+    def add(self, transaction: Transaction) -> Transaction:
+        """Store a transaction without id and return it with its new id."""
+        return self.add_all([transaction])[0]
+
+    def add_all(self, transactions: list[Transaction]) -> list[Transaction]:
+        """Append transactions with consecutive new ids using a single write."""
+        if any(transaction.id is not None for transaction in transactions):
+            raise ValueError("New transactions must not have an id")
         if not transactions:
-            return
-        records = [_to_record(t) for t in self.all() + transactions]
+            return []
+        existing = self.all()
+        next_id = _highest_id(existing) + 1
+        added = [
+            dataclasses.replace(transaction, id=next_id + offset)
+            for offset, transaction in enumerate(transactions)
+        ]
+        self._write(existing + added)
+        return added
+
+    def update(self, transaction: Transaction) -> None:
+        """Replace the stored transaction with the same id, keeping its position."""
+        existing = self.all()
+        position = _position_of(existing, transaction.id)
+        existing[position] = transaction
+        self._write(existing)
+
+    def delete(self, transaction_id: int) -> Transaction:
+        """Remove the transaction with the given id and return it."""
+        existing = self.all()
+        removed = existing.pop(_position_of(existing, transaction_id))
+        self._write(existing)
+        return removed
+
+    def _write(self, transactions: list[Transaction]) -> None:
+        records = [_to_record(transaction) for transaction in transactions]
         write_text_atomically(self.path, json.dumps(records, ensure_ascii=False, indent=2))
 
 
@@ -121,8 +164,34 @@ def write_text_atomically(path: Path, text: str) -> None:
         raise
 
 
-def _to_record(transaction: Transaction) -> dict[str, str]:
+def _highest_id(transactions: list[Transaction]) -> int:
+    return max((t.id for t in transactions if t.id is not None), default=0)
+
+
+def _position_of(transactions: list[Transaction], transaction_id: int | None) -> int:
+    for position, transaction in enumerate(transactions):
+        if transaction.id == transaction_id:
+            return position
+    raise UnknownTransactionId(transaction_id)
+
+
+def _with_ids(transactions: list[Transaction]) -> list[Transaction]:
+    present = [t.id for t in transactions if t.id is not None]
+    if len(present) != len(set(present)):
+        raise ValueError("Duplicate transaction ids in file")
+    next_id = _highest_id(transactions) + 1
+    result = []
+    for transaction in transactions:
+        if transaction.id is None:
+            transaction = dataclasses.replace(transaction, id=next_id)
+            next_id += 1
+        result.append(transaction)
+    return result
+
+
+def _to_record(transaction: Transaction) -> dict[str, str | int | None]:
     return {
+        "id": transaction.id,
         "date": transaction.date.isoformat(),
         "amount": str(transaction.amount),
         "category": transaction.category,
@@ -130,10 +199,11 @@ def _to_record(transaction: Transaction) -> dict[str, str]:
     }
 
 
-def _from_record(record: dict[str, str]) -> Transaction:
+def _from_record(record: dict[str, str | int]) -> Transaction:
     return Transaction(
         date=datetime.date.fromisoformat(record["date"]),
         amount=Decimal(record["amount"]),
         category=record["category"],
         description=record.get("description", ""),
+        id=record.get("id"),
     )

@@ -1,6 +1,6 @@
 # Aufgabe 04: Buchungen korrigieren
 
-**Status:** offen
+**Status:** erledigt
 
 ## User Story
 
