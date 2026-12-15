@@ -30,6 +30,39 @@ class MonthlyReport:
     total: Decimal
 
 
+@dataclass(frozen=True)
+class Balance:
+    """Income and expenses of a period. Expenses are negative."""
+
+    income: Decimal
+    expenses: Decimal
+
+    @property
+    def net(self) -> Decimal:
+        return self.income + self.expenses
+
+    @property
+    def is_empty(self) -> bool:
+        return not self.income and not self.expenses
+
+
+@dataclass(frozen=True)
+class MonthlyBalance:
+    """The balance of one month of a year."""
+
+    month: int
+    balance: Balance
+
+
+@dataclass(frozen=True)
+class YearlyReport:
+    """The balance of each of the twelve months of a year and of the whole year."""
+
+    year: int
+    months: tuple[MonthlyBalance, ...]
+    total: Balance
+
+
 def _validate_month(year: int, month: int) -> None:
     datetime.date(year, month, 1)
 
@@ -90,3 +123,42 @@ def _is_expense_in_month(transaction: Transaction, year: int, month: int) -> boo
 
 def _percentage(total: Decimal, month_total: Decimal) -> Decimal:
     return (total / month_total * 100).quantize(PERCENTAGE_PRECISION, ROUND_HALF_UP)
+
+
+def _validate_year(year: int) -> None:
+    datetime.date(year, 1, 1)
+
+
+def _balance_of(amounts: Iterable[Decimal]) -> Balance:
+    income = Decimal("0")
+    expenses = Decimal("0")
+    for amount in amounts:
+        if amount > 0:
+            income += amount
+        else:
+            expenses += amount
+    return Balance(income, expenses)
+
+
+def monthly_balance(transactions: Iterable[Transaction], year: int, month: int) -> Balance:
+    """Sum the income and the expenses of the given month."""
+    _validate_month(year, month)
+    return _balance_of(
+        transaction.amount
+        for transaction in transactions
+        if transaction.date.year == year and transaction.date.month == month
+    )
+
+
+def yearly_report(transactions: Iterable[Transaction], year: int) -> YearlyReport:
+    """Sum income and expenses for each month of the given year and for the year."""
+    _validate_year(year)
+    amounts_by_month: defaultdict[int, list[Decimal]] = defaultdict(list)
+    for transaction in transactions:
+        if transaction.date.year == year:
+            amounts_by_month[transaction.date.month].append(transaction.amount)
+    months = tuple(
+        MonthlyBalance(month, _balance_of(amounts_by_month[month])) for month in range(1, 13)
+    )
+    total = _balance_of(amount for amounts in amounts_by_month.values() for amount in amounts)
+    return YearlyReport(year, months, total)

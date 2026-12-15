@@ -1,6 +1,6 @@
 # Haushaltsbuch
 
-A command line tool to record household transactions, correct or delete them, list them and report the monthly expenses per category. Data is stored in a JSON file.
+A command line tool to record household transactions, correct or delete them, list them and report income, expenses and balance per month or per year. Data is stored in a JSON file.
 
 ## Requirements
 
@@ -105,7 +105,7 @@ Error: Unknown transaction id 2
 
 ### report
 
-Shows the expenses of one month per category, with their share of all expenses of that month. Income is ignored. Categories are sorted by amount, largest expense first.
+`report <YYYY-MM>` shows the expenses of one month per category, with their share of all expenses of that month. Categories are sorted by amount, largest expense first. Below the table, `Income` is the sum of the positive amounts, `Expenses` the sum of the negative amounts, and `Balance` is income plus expenses.
 
 ```
 $ PYTHONPATH=src .venv/bin/python -m haushaltsbuch.cli report 2026-03
@@ -114,13 +114,29 @@ rent         -900,00 €   72,0 %
 groceries    -300,00 €   24,0 %
 transport     -50,00 €    4,0 %
 Total      -1.250,00 €  100,0 %
+
+Income      2.500,00 €
+Expenses   -1.250,00 €
+Balance     1.250,00 €
 ```
 
-If the month has no expenses (or the JSON file does not exist):
+If the month has income but no expenses, the table is replaced by `No expenses.`:
 
 ```
 $ PYTHONPATH=src .venv/bin/python -m haushaltsbuch.cli report 2026-04
-No expenses in 2026-04.
+Report 2026-04
+No expenses.
+
+Income      2.500,00 €
+Expenses        0,00 €
+Balance     2.500,00 €
+```
+
+If the month has no transactions (or the JSON file does not exist):
+
+```
+$ PYTHONPATH=src .venv/bin/python -m haushaltsbuch.cli report 2026-05
+No transactions in 2026-05.
 ```
 
 An invalid month gives exit code 1:
@@ -128,6 +144,34 @@ An invalid month gives exit code 1:
 ```
 $ PYTHONPATH=src .venv/bin/python -m haushaltsbuch.cli report 2026-13
 Error: Invalid month '2026-13', expected YYYY-MM
+```
+
+`report <YYYY>` (exactly four digits) shows the income, expenses and balance of each of the twelve months, followed by a `Total` line for the year:
+
+```
+$ PYTHONPATH=src .venv/bin/python -m haushaltsbuch.cli report 2026
+Report 2026
+Month             Income      Expenses       Balance
+2026-01       2.500,00 €     -900,00 €    1.600,00 €
+2026-02           0,00 €        0,00 €        0,00 €
+2026-03       2.500,00 €   -1.250,00 €    1.250,00 €
+2026-04           0,00 €        0,00 €        0,00 €
+2026-05           0,00 €        0,00 €        0,00 €
+2026-06           0,00 €        0,00 €        0,00 €
+2026-07           0,00 €        0,00 €        0,00 €
+2026-08           0,00 €        0,00 €        0,00 €
+2026-09           0,00 €        0,00 €        0,00 €
+2026-10           0,00 €        0,00 €        0,00 €
+2026-11           0,00 €        0,00 €        0,00 €
+2026-12           0,00 €        0,00 €        0,00 €
+Total         5.000,00 €   -2.150,00 €    2.850,00 €
+```
+
+If the year has no transactions (or the JSON file does not exist), the output is `No transactions in 2026.`. An invalid year gives exit code 1:
+
+```
+$ PYTHONPATH=src .venv/bin/python -m haushaltsbuch.cli report 0000
+Error: Invalid year '0000', expected YYYY
 ```
 
 ### import
