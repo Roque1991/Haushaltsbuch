@@ -8,6 +8,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- Add the `serve` command, which starts a read-only web server on `127.0.0.1` (option `--port`, default 8000) and prints its start and stop messages.
+- Add the transaction page `/` with a filter form for month and category.
+- Add the report pages `/report?period=<YYYY-MM>` and `/report?period=<YYYY>`, with links from each month of the yearly report to its monthly report.
 - Add the yearly report `report <YYYY>`, which shows income, expenses and balance for each month and in total.
 - Add income, expenses and balance below the expense table of `report <YYYY-MM>`.
 - Add the `--month` and `--category` filters to `list`, which can be combined.

@@ -1,14 +1,21 @@
-"""Command line interface: haushaltsbuch new | list | report | import | edit | delete."""
+"""Command line interface: haushaltsbuch new | list | report | import | edit | delete | serve."""
 
 import argparse
 import csv
 import dataclasses
 import datetime
-import re
 import sys
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
+from wsgiref.simple_server import make_server
 
+from haushaltsbuch.formatting import (
+    format_amount,
+    format_percentage,
+    is_year,
+    parse_month,
+    parse_year,
+)
 from haushaltsbuch.models import Transaction
 from haushaltsbuch.reports import (
     Balance,
@@ -18,9 +25,15 @@ from haushaltsbuch.reports import (
     yearly_report,
 )
 from haushaltsbuch.storage import JsonStorage, UnknownTransactionId, parse_csv_transactions
+from haushaltsbuch.web import create_app
 
 EXIT_OK = 0
 EXIT_INVALID_INPUT = 1
+
+HOST = "127.0.0.1"
+DEFAULT_PORT = 8000
+MIN_PORT = 1
+MAX_PORT = 65535
 
 ID_COLUMN_WIDTH = 4
 DATE_COLUMN_WIDTH = 10
@@ -64,6 +77,9 @@ def _build_parser() -> argparse.ArgumentParser:
 
     delete = commands.add_parser("delete", help="delete a transaction")
     delete.add_argument("transaction_id", type=int)
+
+    serve = commands.add_parser("serve", help="show the transactions in a browser")
+    serve.add_argument("--port", type=int, default=DEFAULT_PORT)
     return parser
 
 
@@ -149,7 +165,7 @@ def _format_list_line(
 
 def _list_transactions(storage: JsonStorage, args: argparse.Namespace) -> int:
     try:
-        year, month = _parse_month(args.month) if args.month is not None else (None, None)
+        year, month = parse_month(args.month) if args.month is not None else (None, None)
     except ValueError as error:
         return _print_error(error)
     all_transactions = storage.all()
@@ -174,27 +190,6 @@ def _list_transactions(storage: JsonStorage, args: argparse.Namespace) -> int:
     return EXIT_OK
 
 
-def format_amount(amount: Decimal) -> str:
-    english = f"{amount:,.2f}"
-    return english.translate(str.maketrans(",.", ".,")) + " €"
-
-
-def format_percentage(percentage: Decimal) -> str:
-    return f"{percentage:.1f}".replace(".", ",") + " %"
-
-
-def _parse_month(text: str) -> tuple[int, int]:
-    error = ValueError(f"Invalid month '{text}', expected YYYY-MM")
-    if not re.fullmatch(r"[0-9]{4}-[0-9]{2}", text):
-        raise error
-    year, month = int(text[:4]), int(text[5:])
-    try:
-        datetime.date(year, month, 1)
-    except ValueError:
-        raise error from None
-    return year, month
-
-
 def _format_report_line(label: str, total: Decimal, percentage: Decimal) -> str:
     return (
         f"{label:<{CATEGORY_COLUMN_WIDTH}}"
@@ -207,31 +202,15 @@ def _format_balance_line(label: str, amount: Decimal) -> str:
     return f"{label:<{CATEGORY_COLUMN_WIDTH}}{format_amount(amount):>{AMOUNT_COLUMN_WIDTH}}"
 
 
-def _is_year(text: str) -> bool:
-    return re.fullmatch(r"[0-9]{4}", text) is not None
-
-
-def _parse_year(text: str) -> int:
-    error = ValueError(f"Invalid year '{text}', expected YYYY")
-    if not _is_year(text):
-        raise error
-    year = int(text)
-    try:
-        datetime.date(year, 1, 1)
-    except ValueError:
-        raise error from None
-    return year
-
-
 def _show_report(storage: JsonStorage, args: argparse.Namespace) -> int:
-    if _is_year(args.period):
+    if is_year(args.period):
         return _show_yearly_report(storage, args)
     return _show_monthly_report(storage, args)
 
 
 def _show_monthly_report(storage: JsonStorage, args: argparse.Namespace) -> int:
     try:
-        year, month = _parse_month(args.period)
+        year, month = parse_month(args.period)
     except ValueError as error:
         return _print_error(error)
     transactions = storage.all()
@@ -261,7 +240,7 @@ def _format_yearly_line(label: str, income: str, expenses: str, balance: str) ->
 
 def _show_yearly_report(storage: JsonStorage, args: argparse.Namespace) -> int:
     try:
-        year = _parse_year(args.period)
+        year = parse_year(args.period)
     except ValueError as error:
         return _print_error(error)
     report = yearly_report(storage.all(), year)
@@ -313,6 +292,24 @@ def _import_transactions(storage: JsonStorage, args: argparse.Namespace) -> int:
     return EXIT_INVALID_INPUT if result.errors else EXIT_OK
 
 
+def _serve(storage: JsonStorage, args: argparse.Namespace) -> int:
+    port = args.port
+    if not MIN_PORT <= port <= MAX_PORT:
+        return _print_error(f"Invalid port '{port}', expected {MIN_PORT}-{MAX_PORT}")
+    try:
+        server = make_server(HOST, port, create_app(storage))
+    except OSError:
+        return _print_error(f"Cannot start server on port {port}")
+    print(f"Serving on http://{HOST}:{port}/ (press Ctrl+C to stop)", flush=True)
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        print("Server stopped.")
+    finally:
+        server.server_close()
+    return EXIT_OK
+
+
 def main(argv: list[str] | None = None) -> int:
     args = _build_parser().parse_args(argv)
     storage = JsonStorage(args.file)
@@ -326,6 +323,8 @@ def main(argv: list[str] | None = None) -> int:
         return _import_transactions(storage, args)
     if args.command == "report":
         return _show_report(storage, args)
+    if args.command == "serve":
+        return _serve(storage, args)
     return _list_transactions(storage, args)
 
 
