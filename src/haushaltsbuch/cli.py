@@ -1,4 +1,4 @@
-"""Command line interface: haushaltsbuch new | list | report | import | edit | delete | serve."""
+"""Command line interface of haushaltsbuch, e.g. new, list, report, import, export, serve."""
 
 import argparse
 import csv
@@ -28,7 +28,13 @@ from haushaltsbuch.reports import (
     monthly_expense_report,
     yearly_report,
 )
-from haushaltsbuch.storage import JsonStorage, UnknownTransactionId, parse_csv_transactions
+from haushaltsbuch.storage import (
+    JsonStorage,
+    UnknownTransactionId,
+    format_csv_transactions,
+    parse_csv_transactions,
+    write_text_atomically,
+)
 from haushaltsbuch.web import create_app
 
 EXIT_OK = 0
@@ -72,6 +78,11 @@ def _build_parser() -> argparse.ArgumentParser:
     import_csv = commands.add_parser("import", help="import transactions from a CSV file")
     import_csv.add_argument("csv_file", help="path to the CSV file")
 
+    export = commands.add_parser("export", help="export transactions to a CSV file")
+    export.add_argument("csv_file", help="path to the CSV file")
+    export.add_argument("--month", default=None, help="YYYY-MM")
+    export.add_argument("--force", action="store_true", help="overwrite an existing file")
+
     edit = commands.add_parser("edit", help="change fields of a transaction")
     edit.add_argument("transaction_id", type=int)
     edit.add_argument("--amount", default=None)
@@ -105,9 +116,7 @@ def _add_transaction(storage: JsonStorage, args: argparse.Namespace) -> int:
 
 def _edit_transaction(storage: JsonStorage, args: argparse.Namespace) -> int:
     if all(value is None for value in (args.amount, args.category, args.description, args.date)):
-        return _print_error(
-            "Nothing to change, use --amount, --category, --description or --date"
-        )
+        return _print_error("Nothing to change, use --amount, --category, --description or --date")
     try:
         existing = storage.get(args.transaction_id)
     except UnknownTransactionId as error:
@@ -267,6 +276,32 @@ def _import_transactions(storage: JsonStorage, args: argparse.Namespace) -> int:
     return EXIT_INVALID_INPUT if result.errors else EXIT_OK
 
 
+def _format_export_summary(count: int, path: str) -> str:
+    noun = "transaction" if count == 1 else "transactions"
+    return f"Exported {count} {noun} to '{path}'."
+
+
+def _export_transactions(storage: JsonStorage, args: argparse.Namespace) -> int:
+    try:
+        year, month = parse_month(args.month) if args.month is not None else (None, None)
+    except ValueError as error:
+        return _print_error(error)
+    target = Path(args.csv_file)
+    if target.resolve() == Path(args.file).resolve():
+        return _print_error("Cannot export to the transaction file itself")
+    if target.is_dir():
+        return _print_error(f"Cannot write file '{args.csv_file}'")
+    if target.exists() and not args.force:
+        return _print_error(f"File '{args.csv_file}' already exists, use --force to overwrite")
+    transactions = filter_transactions(storage.all(), year, month, None)
+    try:
+        write_text_atomically(target, format_csv_transactions(transactions))
+    except OSError:
+        return _print_error(f"Cannot write file '{args.csv_file}'")
+    print(_format_export_summary(len(transactions), args.csv_file))
+    return EXIT_OK
+
+
 def _serve(storage: JsonStorage, args: argparse.Namespace) -> int:
     port = args.port
     if not MIN_PORT <= port <= MAX_PORT:
@@ -296,6 +331,8 @@ def main(argv: list[str] | None = None) -> int:
         return _delete_transaction(storage, args)
     if args.command == "import":
         return _import_transactions(storage, args)
+    if args.command == "export":
+        return _export_transactions(storage, args)
     if args.command == "report":
         return _show_report(storage, args)
     if args.command == "serve":

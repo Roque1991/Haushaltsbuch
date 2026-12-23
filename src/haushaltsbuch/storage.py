@@ -7,6 +7,7 @@ import io
 import json
 import os
 import tempfile
+from collections.abc import Iterable
 from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
@@ -55,6 +56,23 @@ def parse_csv_transactions(text: str) -> CsvParseResult:
         except _InvalidCsvRow as error:
             errors.append(CsvLineError(start_line, str(error)))
     return CsvParseResult(transactions, errors)
+
+
+def format_csv_transactions(transactions: Iterable[Transaction]) -> str:
+    """Format transactions as CSV text that parse_csv_transactions reads back."""
+    buffer = io.StringIO()
+    writer = csv.writer(buffer, lineterminator="\n")
+    writer.writerow(CSV_HEADER)
+    for transaction in transactions:
+        writer.writerow(
+            (
+                transaction.date.isoformat(),
+                f"{transaction.amount:.2f}",
+                transaction.category,
+                transaction.description,
+            )
+        )
+    return buffer.getvalue()
 
 
 class _InvalidCsvRow(Exception):
